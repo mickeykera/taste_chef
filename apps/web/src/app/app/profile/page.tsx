@@ -1,9 +1,19 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Check, Gauge, Save, Target, UserRound } from 'lucide-react';
 import { getAuthSession } from '@/lib/auth';
 import { api } from '@/lib/api';
 import type { Profile, DietType, DietGoal, ActivityLevel } from '@tastechef/shared';
+import { PageHeader } from '@/components/ui/page-header';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input, Label, Select } from '@/components/ui/input';
+import { Chip } from '@/components/ui/chip';
+import { SwitchField } from '@/components/ui/switch';
+import { ErrorState } from '@/components/ui/states';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
 
 const DIET_TYPES: { value: DietType; label: string }[] = [
   { value: 'omnivore', label: 'Omnivore' },
@@ -13,24 +23,34 @@ const DIET_TYPES: { value: DietType; label: string }[] = [
   { value: 'halal', label: 'Halal' },
   { value: 'kosher', label: 'Kosher' },
   { value: 'keto', label: 'Keto' },
-  { value: 'low_carb', label: 'Low Carb' },
-  { value: 'high_protein', label: 'High Protein' },
-  { value: 'gluten_free', label: 'Gluten-Free' },
-  { value: 'dairy_free', label: 'Dairy-Free' },
+  { value: 'low_carb', label: 'Low carb' },
+  { value: 'high_protein', label: 'High protein' },
+  { value: 'gluten_free', label: 'Gluten free' },
+  { value: 'dairy_free', label: 'Dairy free' },
   { value: 'paleo', label: 'Paleo' },
 ];
 
 const DIET_GOALS: { value: DietGoal; label: string; desc: string }[] = [
-  { value: 'lose_weight', label: 'Lose Weight', desc: 'Caloric deficit, higher protein satiety' },
-  { value: 'maintain', label: 'Maintain', desc: 'Balanced macronutrients & daily energy' },
-  { value: 'build_muscle', label: 'Build Muscle', desc: 'Caloric surplus & high protein target' },
-  { value: 'eat_healthier', label: 'Eat Healthier', desc: 'Whole foods, micronutrient variety' },
+  { value: 'lose_weight', label: 'Lose weight', desc: 'Calorie deficit with higher protein satiety' },
+  { value: 'maintain', label: 'Maintain', desc: 'Balanced macros and steady daily energy' },
+  { value: 'build_muscle', label: 'Build muscle', desc: 'Calorie surplus and a high protein target' },
+  { value: 'eat_healthier', label: 'Eat healthier', desc: 'Whole foods and micronutrient variety' },
+];
+
+const ACTIVITY_LEVELS: Array<{ value: ActivityLevel; label: string }> = [
+  { value: 'sedentary', label: 'Sedentary' },
+  { value: 'light', label: 'Light' },
+  { value: 'moderate', label: 'Moderate' },
+  { value: 'active', label: 'Active' },
+  { value: 'very_active', label: 'Very active' },
 ];
 
 export default function ProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   // Profile Form state
@@ -51,6 +71,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     async function load() {
+      setLoadError(null);
       try {
         const session = await getAuthSession();
         if (!session) return;
@@ -72,6 +93,7 @@ export default function ProfilePage() {
         }
       } catch (err) {
         console.error('Failed to load profile', err);
+        setLoadError('Could not load your profile. Check your connection and try again.');
       } finally {
         setLoading(false);
       }
@@ -119,6 +141,7 @@ export default function ProfilePage() {
     e.preventDefault();
     setSaving(true);
     setSavedSuccess(false);
+    setSaveError(null);
 
     try {
       const session = await getAuthSession();
@@ -146,213 +169,287 @@ export default function ProfilePage() {
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (err) {
       console.error('Failed to update profile', err);
+      setSaveError('Could not save your profile. Check your connection and try again.');
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <div className="p-8 text-center text-sm text-muted-foreground">Loading profile...</div>;
+  if (loading) {
+    return (
+      <div className="space-y-8" aria-busy="true" aria-label="Loading profile">
+        <div className="space-y-3">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-9 w-64" />
+          <Skeleton className="h-4 w-full max-w-lg" />
+        </div>
+        <Skeleton className="h-44 w-full" />
+        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-52 w-full" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-8">
+        <PageHeader meta="Settings" title="Profile & goals" />
+        <ErrorState message={loadError} onRetry={() => window.location.reload()} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Diet Goals & Profile</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Customize your diet style, physical stats, and automated calorie/macro calculations.
-        </p>
-      </div>
+      <PageHeader
+        meta="Settings"
+        title="Profile & goals"
+        description="Diet style, body stats and nutrition targets. These are used every time TasteChef writes a recipe."
+        actions={
+          profile ? (
+            <span className="inline-flex items-center gap-2 rounded-full border border-hairline px-3 py-1.5 text-[11.5px] font-medium text-muted-foreground">
+              <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+              {profile.onboarding_complete ? 'Profile complete' : 'Finishing setup'}
+            </span>
+          ) : null
+        }
+      />
 
-      <form onSubmit={handleSave} className="space-y-6">
-        {/* Diet Types */}
-        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Diet Types
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {DIET_TYPES.map((type) => {
-              const active = dietTypes.includes(type.value);
+      <form onSubmit={handleSave} className="space-y-4">
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Identity"
+            description="The name used across the app. Nothing here is shared publicly."
+          />
+          <div className="mt-5 max-w-sm">
+            <Label htmlFor="display-name">Display name</Label>
+            <Input
+              id="display-name"
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Your name"
+            />
+          </div>
+        </Card>
+
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Diet types"
+            description="Pick every style that applies. Recipes respect all selected rules."
+          />
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {DIET_TYPES.map((type) => (
+              <Chip
+                key={type.value}
+                selected={dietTypes.includes(type.value)}
+                onClick={() => handleToggleDietType(type.value)}
+              >
+                {type.label}
+              </Chip>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Primary goal"
+            description="One goal at a time keeps recommendations focused."
+          />
+          <div
+            role="radiogroup"
+            aria-label="Primary diet goal"
+            className="mt-4 grid gap-2.5 sm:grid-cols-2"
+          >
+            {DIET_GOALS.map((goal) => {
+              const active = dietGoal === goal.value;
               return (
                 <button
-                  key={type.value}
+                  key={goal.value}
                   type="button"
-                  onClick={() => handleToggleDietType(type.value)}
-                  className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all ${
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDietGoal(goal.value)}
+                  className={cn(
+                    'flex items-start gap-3 rounded-lg border px-4 py-3.5 text-left transition-colors',
                     active
-                      ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
-                      : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
+                      ? 'border-primary bg-primary/[0.06]'
+                      : 'border-hairline bg-background hover:border-muted-foreground/40',
+                  )}
                 >
-                  {type.label}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border',
+                      active ? 'border-primary bg-primary text-primary-foreground' : 'border-hairline',
+                    )}
+                  >
+                    {active ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : null}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-foreground">{goal.label}</span>
+                    <span className="mt-0.5 block text-[12.5px] leading-relaxed text-muted-foreground">
+                      {goal.desc}
+                    </span>
+                  </span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </Card>
 
-        {/* Diet Goal */}
-        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Primary Goal
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {DIET_GOALS.map((goal) => {
-              const active = dietGoal === goal.value;
-              return (
-                <div
-                  key={goal.value}
-                  onClick={() => setDietGoal(goal.value)}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                    active
-                      ? 'border-orange-500 bg-orange-500/5 ring-1 ring-orange-500'
-                      : 'border-border hover:border-orange-500/30'
-                  }`}
-                >
-                  <span className="font-bold text-sm block">{goal.label}</span>
-                  <span className="text-xs text-muted-foreground">{goal.desc}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Physical Stats for Macro Auto-calculation */}
-        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Body Stats & Target Calculator
-            </h2>
-            <button
-              type="button"
-              onClick={calculateMacros}
-              className="text-xs font-semibold text-orange-500 hover:text-orange-600 underline"
-            >
-              ⚡ Auto-Calculate Targets
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Body stats"
+            description="Used only to estimate energy needs. Optional — you can set targets by hand."
+            action={
+              <Button variant="secondary" size="sm" type="button" onClick={calculateMacros}>
+                <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                Auto-calculate
+              </Button>
+            }
+          />
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Age</label>
-              <input
+              <Label htmlFor="age">Age</Label>
+              <Input
+                id="age"
                 type="number"
+                inputMode="numeric"
                 placeholder="Years"
                 value={age}
                 onChange={(e) => setAge(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Height (cm)</label>
-              <input
+              <Label htmlFor="height">Height</Label>
+              <Input
+                id="height"
                 type="number"
-                placeholder="175"
+                inputMode="numeric"
+                placeholder="cm"
                 value={heightCm}
                 onChange={(e) => setHeightCm(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Weight (kg)</label>
-              <input
+              <Label htmlFor="weight">Weight</Label>
+              <Input
+                id="weight"
                 type="number"
-                placeholder="70"
+                inputMode="numeric"
+                placeholder="kg"
                 value={weightKg}
                 onChange={(e) => setWeightKg(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Activity</label>
-              <select
+              <Label htmlFor="activity">Activity</Label>
+              <Select
+                id="activity"
                 value={activityLevel}
                 onChange={(e) => setActivityLevel(e.target.value as ActivityLevel)}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm"
               >
-                <option value="sedentary">Sedentary</option>
-                <option value="light">Light</option>
-                <option value="moderate">Moderate</option>
-                <option value="active">Active</option>
-                <option value="very_active">Very Active</option>
-              </select>
+                {ACTIVITY_LEVELS.map((level) => (
+                  <option key={level.value} value={level.value}>
+                    {level.label}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
+        </Card>
 
-          {/* Macro Targets Inputs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border">
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Daily targets"
+            description="Editable at any time. Auto-calculate fills all four from your stats and goal."
+          />
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <label className="text-xs text-muted-foreground block mb-1 font-semibold">Calories / day</label>
-              <input
+              <Label htmlFor="calories">Calories</Label>
+              <Input
+                id="calories"
                 type="number"
+                inputMode="numeric"
                 value={calorieTarget}
                 onChange={(e) => setCalorieTarget(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm font-bold"
                 placeholder="2000"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1 font-semibold">Protein (g)</label>
-              <input
+              <Label htmlFor="protein">Protein (g)</Label>
+              <Input
+                id="protein"
                 type="number"
+                inputMode="numeric"
                 value={proteinTarget}
                 onChange={(e) => setProteinTarget(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm font-bold"
                 placeholder="140"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1 font-semibold">Carbs (g)</label>
-              <input
+              <Label htmlFor="carbs">Carbs (g)</Label>
+              <Input
+                id="carbs"
                 type="number"
+                inputMode="numeric"
                 value={carbsTarget}
                 onChange={(e) => setCarbsTarget(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm font-bold"
                 placeholder="220"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1 font-semibold">Fat (g)</label>
-              <input
+              <Label htmlFor="fat">Fat (g)</Label>
+              <Input
+                id="fat"
                 type="number"
+                inputMode="numeric"
                 value={fatTarget}
                 onChange={(e) => setFatTarget(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-xl border border-input bg-background p-2 text-sm font-bold"
                 placeholder="60"
               />
             </div>
           </div>
-        </div>
+        </Card>
 
-        {/* Common Staples Preference */}
-        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm">
-          <label className="flex items-center justify-between cursor-pointer">
-            <div>
-              <span className="font-semibold text-sm block text-foreground">Assume Common Staples</span>
-              <span className="text-xs text-muted-foreground">
-                Assumes you always have salt, black pepper, olive oil, and water available.
-              </span>
+        <Card className="p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
+              <UserRound className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <SwitchField
+                label="Assume common staples"
+                description="Treat salt, black pepper, olive oil and water as always available, so they are never listed as missing."
+                checked={assumeStaples}
+                onCheckedChange={setAssumeStaples}
+              />
             </div>
-            <input
-              type="checkbox"
-              checked={assumeStaples}
-              onChange={(e) => setAssumeStaples(e.target.checked)}
-              className="rounded accent-orange-500 w-5 h-5 cursor-pointer ml-4"
-            />
-          </label>
-        </div>
-
-        {savedSuccess && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800 p-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-            ✓ Profile and nutrition targets saved successfully!
           </div>
-        )}
+        </Card>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-xl bg-orange-500 px-8 py-3 text-sm font-bold text-white hover:bg-orange-600 disabled:opacity-50 transition-colors shadow-md shadow-orange-500/20"
-        >
-          {saving ? 'Saving...' : 'Save Profile Settings'}
-        </button>
+        {saveError ? <ErrorState message={saveError} compact /> : null}
+
+        {savedSuccess ? (
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-lg border border-hairline bg-surface px-4 py-3 text-[13px] font-medium text-foreground"
+          >
+            <Check className="h-4 w-4" aria-hidden="true" />
+            Profile and nutrition targets saved.
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" size="lg" disabled={saving}>
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {saving ? 'Saving…' : 'Save changes'}
+          </Button>
+          <p className="text-[12px] text-muted-foreground">
+            Targets are a guide, not medical advice.
+          </p>
+        </div>
       </form>
     </div>
   );

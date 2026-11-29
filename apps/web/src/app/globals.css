@@ -1,3 +1,24 @@
+@font-face {
+  font-family: 'Host Grotesk';
+  src: url('/fonts/host-grotesk-latin.woff2') format('woff2');
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Host Grotesk';
+  src: url('/fonts/host-grotesk-latin-ext.woff2') format('woff2');
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,56 +26,135 @@
 @layer base {
   :root {
     --background: 0 0% 100%;
-    --foreground: 20 14.3% 4.1%;
+    --foreground: 300 1.6% 12.4%;
+
     --card: 0 0% 100%;
-    --card-foreground: 20 14.3% 4.1%;
+    --card-foreground: 300 1.6% 12.4%;
     --popover: 0 0% 100%;
-    --popover-foreground: 20 14.3% 4.1%;
-    --primary: 24 95% 53%;
-    --primary-foreground: 60 9.1% 97.8%;
-    --secondary: 60 4.8% 95.9%;
-    --secondary-foreground: 24 9.8% 10%;
-    --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5.3% 44.7%;
-    --accent: 60 4.8% 95.9%;
-    --accent-foreground: 24 9.8% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 60 9.1% 97.8%;
-    --border: 20 5.9% 90%;
-    --input: 20 5.9% 90%;
-    --ring: 24 95% 53%;
-    --radius: 0.75rem;
+    --popover-foreground: 300 1.6% 12.4%;
+
+    --primary: 227 100% 59%;
+    --primary-foreground: 0 0% 99%;
+
+    --secondary: 0 0.4% 96.7%;
+    --secondary-foreground: 300 1.6% 12.4%;
+
+    --surface: 0 0.4% 96.7%;
+    --body: 0 0% 28.6%;
+    --muted: 0 0.4% 96.7%;
+    --muted-foreground: 0 0% 37.6%;
+
+    --accent: 227 100% 59%;
+    --accent-foreground: 0 0% 99%;
+
+    --destructive: 0 0% 28.6%;
+    --destructive-foreground: 0 0% 99%;
+
+    --border: 60 1.8% 87.6%;
+    --input: 60 1.8% 87.6%;
+    --ring: 227 100% 59%;
+
+    --inverse: 300 2.6% 7.6%;
+    --inverse-foreground: 0 0% 99%;
+
+    --radius: 0.5rem;
   }
 
   .dark {
-    --background: 20 14.3% 4.1%;
-    --foreground: 60 9.1% 97.8%;
-    --card: 20 14.3% 6.1%;
-    --card-foreground: 60 9.1% 97.8%;
-    --popover: 20 14.3% 4.1%;
-    --popover-foreground: 60 9.1% 97.8%;
-    --primary: 24 95% 53%;
-    --primary-foreground: 60 9.1% 97.8%;
-    --secondary: 12 6.5% 15.1%;
-    --secondary-foreground: 60 9.1% 97.8%;
-    --muted: 12 6.5% 15.1%;
-    --muted-foreground: 24 5.4% 63.9%;
-    --accent: 12 6.5% 15.1%;
-    --accent-foreground: 60 9.1% 97.8%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 60 9.1% 97.8%;
-    --border: 12 6.5% 18.1%;
-    --input: 12 6.5% 18.1%;
-    --ring: 24 95% 53%;
-  }
-}
+    --background: 300 2.6% 7.6%;
+    --foreground: 0 0% 99%;
 
-@layer base {
+    --card: 300 2.4% 9.4%;
+    --card-foreground: 0 0% 99%;
+    --popover: 300 2.4% 9.4%;
+    --popover-foreground: 0 0% 99%;
+
+    --primary: 227 100% 65%;
+    --primary-foreground: 0 0% 7%;
+
+    --secondary: 300 1.6% 13.5%;
+    --secondary-foreground: 0 0% 99%;
+
+    --surface: 300 1.6% 13.5%;
+    --body: 0 0% 78%;
+    --muted: 300 1.6% 13.5%;
+    --muted-foreground: 0 0% 64%;
+
+    --accent: 227 100% 65%;
+    --accent-foreground: 0 0% 7%;
+
+    --destructive: 0 0% 78%;
+    --destructive-foreground: 0 0% 7%;
+
+    --border: 300 1.4% 20%;
+    --input: 300 1.4% 20%;
+    --ring: 227 100% 65%;
+
+    --inverse: 300 2.6% 7.6%;
+    --inverse-foreground: 0 0% 99%;
+  }
+
   * {
     @apply border-border;
   }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Host Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 500;
+    letter-spacing: -0.03em;
+  }
+
+  ::selection {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .field-label {
+    @apply block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  .hairline-grid {
+    @apply gap-px overflow-hidden rounded-lg border border-hairline bg-hairline;
+  }
+
+  .hairline-grid > * {
+    @apply bg-card;
   }
 }

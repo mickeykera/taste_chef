@@ -1,16 +1,78 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { Check, ShoppingBasket, Plus } from 'lucide-react';
 import { getAuthSession } from '@/lib/auth';
 import { api } from '@/lib/api';
 import type { GroceryList, GroceryItem } from '@tastechef/shared';
+import { PageHeader } from '@/components/ui/page-header';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { StaticChip } from '@/components/ui/chip';
+import { EmptyState, ErrorState } from '@/components/ui/states';
+import { ListSkeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
+
+function GroceryRow({
+  item,
+  onToggle,
+}: {
+  item: GroceryItem;
+  onToggle: () => void;
+}) {
+  return (
+    <label
+      className={cn(
+        'flex cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-3 transition-colors',
+        item.checked
+          ? 'border-hairline bg-surface text-muted-foreground'
+          : 'border-hairline bg-background text-foreground hover:border-muted-foreground/40',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border transition-colors',
+          item.checked
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-hairline bg-background text-transparent',
+        )}
+      >
+        <Check className="h-3 w-3" strokeWidth={2.6} />
+      </span>
+      <span
+        className={cn(
+          'flex-1 text-[13.5px] font-medium capitalize',
+          item.checked && 'text-muted-foreground line-through decoration-1',
+        )}
+      >
+        {item.quantity ? `${item.quantity} ` : ''}
+        {item.unit ? `${item.unit} ` : ''}
+        {item.ingredient}
+      </span>
+      <input
+        type="checkbox"
+        checked={item.checked}
+        onChange={onToggle}
+        className="sr-only"
+        aria-label={item.ingredient}
+      />
+    </label>
+  );
+}
 
 export default function GroceryPage() {
   const [lists, setLists] = useState<GroceryList[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [newIngredient, setNewIngredient] = useState('');
+  const [adding, setAdding] = useState(false);
 
   const loadGroceryLists = async () => {
+    setLoadError(null);
+    setLoading(true);
     try {
       const session = await getAuthSession();
       if (!session) return;
@@ -18,6 +80,7 @@ export default function GroceryPage() {
       setLists(data);
     } catch (err) {
       console.error('Failed to load grocery lists', err);
+      setLoadError('Could not load your grocery lists. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -45,6 +108,7 @@ export default function GroceryPage() {
     e.preventDefault();
     if (!newIngredient.trim()) return;
 
+    setAdding(true);
     try {
       const session = await getAuthSession();
       if (!session) return;
@@ -63,92 +127,113 @@ export default function GroceryPage() {
       setNewIngredient('');
     } catch (err) {
       console.error('Failed to add manual grocery item', err);
+    } finally {
+      setAdding(false);
     }
   };
 
+  const totalItems = lists.reduce((sum, list) => sum + list.items.length, 0);
+  const boughtItems = lists.reduce(
+    (sum, list) => sum + list.items.filter((item) => item.checked).length,
+    0,
+  );
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">🛒 Grocery List</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Missing ingredients automatically collected from recipes you want to cook.
-        </p>
-      </div>
+      <PageHeader
+        meta="Basket"
+        title="One list, ready to shop."
+        description="Missing ingredients from the recipes you cook land here. Tick them off as you go."
+        actions={
+          <StaticChip>
+            {totalItems === 0 ? 'Empty' : `${boughtItems} of ${totalItems} bought`}
+          </StaticChip>
+        }
+      />
 
-      {/* Manual Add Card */}
-      <form
-        onSubmit={handleAddManualItem}
-        className="rounded-2xl border border-border bg-card p-5 space-y-3 shadow-sm"
-      >
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Add Extra Item
-        </h2>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="e.g. Almond milk, Fresh basil..."
-            value={newIngredient}
-            onChange={(e) => setNewIngredient(e.target.value)}
-            className="flex-1 rounded-xl border border-input bg-background px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-          />
-          <button
-            type="submit"
-            disabled={!newIngredient.trim()}
-            className="rounded-xl bg-orange-500 px-5 py-2 text-xs font-semibold text-white hover:bg-orange-600 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            + Add
-          </button>
-        </div>
-      </form>
+      <Card className="p-5 sm:p-6">
+        <form onSubmit={handleAddManualItem} className="space-y-3">
+          <label htmlFor="grocery-item" className="field-label mb-0 block">
+            Add an extra item
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="grocery-item"
+              type="text"
+              placeholder="Almond milk, fresh basil…"
+              value={newIngredient}
+              onChange={(e) => setNewIngredient(e.target.value)}
+            />
+            <Button type="submit" disabled={adding || !newIngredient.trim()} className="shrink-0">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {adding ? 'Adding…' : 'Add item'}
+            </Button>
+          </div>
+        </form>
+      </Card>
 
-      {/* Lists */}
       {loading ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">Loading grocery lists...</div>
+        <ListSkeleton rows={2} />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={loadGroceryLists} />
       ) : lists.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border p-12 text-center space-y-3">
-          <span className="text-4xl">🛒</span>
-          <h3 className="font-semibold text-base">Your grocery list is empty</h3>
-          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            When you generate a recipe with missing ingredients, click &quot;🛒 Grocery&quot; to automatically add them here.
-          </p>
-        </div>
+        <EmptyState
+          icon={ShoppingBasket}
+          title="Your basket is empty"
+          description="Generate a recipe with missing ingredients and use Add missing. Everything you still need appears here."
+          action={
+            <Link
+              href="/app/generate"
+              className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Generate a recipe
+            </Link>
+          }
+        />
       ) : (
-        <div className="space-y-6">
-          {lists.map((list, listIdx) => (
-            <div key={list.id} className="rounded-2xl border border-border bg-card p-5 space-y-3 shadow-sm">
-              <div className="flex items-center justify-between border-b border-border pb-2.5">
-                <h3 className="font-bold text-sm text-foreground">{list.name}</h3>
-                <span className="text-xs text-muted-foreground">
-                  {list.items.filter((i) => i.checked).length} / {list.items.length} bought
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {list.items.map((item, itemIdx) => (
-                  <label
-                    key={itemIdx}
-                    className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition-all ${
-                      item.checked
-                        ? 'border-border/40 bg-muted/30 text-muted-foreground line-through'
-                        : 'border-border bg-background text-foreground hover:border-orange-500/40'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={item.checked}
-                      onChange={() => handleToggleItem(listIdx, itemIdx)}
-                      className="rounded accent-orange-500 w-4 h-4 cursor-pointer"
-                    />
-                    <span className="text-xs font-medium capitalize flex-1">
-                      {item.quantity && `${item.quantity} `}
-                      {item.unit && `${item.unit} `}
-                      {item.ingredient}
+        <div className="space-y-4">
+          {lists.map((list, listIdx) => {
+            const bought = list.items.filter((item) => item.checked).length;
+            return (
+              <Card key={list.id} className="min-w-0 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3.5">
+                  <h2 className="min-w-0 truncate text-[15px] font-medium tracking-[-0.02em] text-foreground">
+                    {list.name}
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                      {bought} / {list.items.length}
                     </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
+                    <div
+                      className="h-1 w-16 overflow-hidden rounded-full bg-surface"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={list.items.length}
+                      aria-valuenow={bought}
+                      aria-label={`${list.name} progress`}
+                    >
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300"
+                        style={{
+                          width: `${list.items.length === 0 ? 0 : (bought / list.items.length) * 100}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {list.items.map((item, itemIdx) => (
+                    <GroceryRow
+                      key={`${item.ingredient}-${itemIdx}`}
+                      item={item}
+                      onToggle={() => handleToggleItem(listIdx, itemIdx)}
+                    />
+                  ))}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
