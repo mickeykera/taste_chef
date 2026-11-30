@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'app.tastechef.mobile',
   appName: 'TasteChef',
   webDir: 'dist',
-  backgroundColor: '#F6F0E4',
+  backgroundColor: '#FFFFFF',
   android: {
     allowMixedContent: false,
     // Android 15 draws edge-to-edge by default. Let Capacitor keep the WebView

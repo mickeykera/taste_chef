@@ -25,23 +25,25 @@ export function BottomNav({
 }) {
   return (
     <nav className="bottom-nav" aria-label="Main navigation">
-      {ITEMS.map(({ id, label, Icon }) => {
-        const active = screen === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            className={`nav-item ${active ? 'is-active' : ''}`}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => onChange(id)}
-          >
-            <span className="nav-icon">
-              <Icon size={21} />
-            </span>
-            <span className="nav-label">{label}</span>
-          </button>
-        );
-      })}
+      <div className="bottom-nav-inner">
+        {ITEMS.map(({ id, label, Icon }) => {
+          const active = screen === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`nav-item ${active ? 'is-active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => onChange(id)}
+            >
+              <span className="nav-icon">
+                <Icon size={20} />
+              </span>
+              <span className="nav-label">{label}</span>
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }

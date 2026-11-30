@@ -1,4 +1,4 @@
-name: Mobile builds
+name: Mobile builds (APK & IPA)
 
 on:
   push:
@@ -33,6 +33,7 @@ jobs:
   android:
     name: Build Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -72,6 +73,16 @@ jobs:
       - name: Build web app
         run: pnpm --filter @tastechef/mobile build
 
+      - name: Verify the new UI is in the bundle
+        run: |
+          test -f apps/mobile/dist/fonts/host-grotesk-latin.woff2
+          grep -Rqs --include='*.css' "Host Grotesk" apps/mobile/dist/assets
+          grep -Rqsi --include='*.css' "#2e5bff" apps/mobile/dist/assets
+          if grep -Rqs --include='*.css' --include='*.js' --include='*.html' -E "Fraunces|Manrope|#f5efe2|#bd562b" apps/mobile/dist; then
+            echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
+            exit 1
+          fi
+
       - name: Sync Capacitor
         run: pnpm --filter @tastechef/mobile exec cap sync android
 
@@ -84,19 +95,23 @@ jobs:
           mkdir -p artifacts
           cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk \
             artifacts/TasteChef-debug.apk
+          (cd artifacts && sha256sum TasteChef-debug.apk > TasteChef-debug.apk.sha256)
           ls -lh artifacts
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: tastechef-apk
-          path: artifacts/TasteChef-debug.apk
+          path: |
+            artifacts/TasteChef-debug.apk
+            artifacts/TasteChef-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
   ios:
     name: Build iOS IPA (unsigned)
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -118,11 +133,29 @@ jobs:
       - name: Ensure CocoaPods
         run: command -v pod >/dev/null || gem install cocoapods --no-document
 
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-pods-${{ hashFiles('apps/mobile/ios/App/Podfile') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
       - name: Type-check
         run: pnpm --filter @tastechef/mobile typecheck
 
       - name: Build web app
         run: pnpm --filter @tastechef/mobile build
+
+      - name: Verify the new UI is in the bundle
+        run: |
+          test -f apps/mobile/dist/fonts/host-grotesk-latin.woff2
+          grep -Rqs --include='*.css' "Host Grotesk" apps/mobile/dist/assets
+          grep -Rqsi --include='*.css' "#2e5bff" apps/mobile/dist/assets
+          if grep -Rqs --include='*.css' --include='*.js' --include='*.html' -E "Fraunces|Manrope|#f5efe2|#bd562b" apps/mobile/dist; then
+            echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
+            exit 1
+          fi
 
       - name: Sync Capacitor and install pods
         run: pnpm --filter @tastechef/mobile exec cap sync ios
@@ -130,11 +163,16 @@ jobs:
       - name: Build unsigned IPA
         run: bash scripts/build-ios-ipa.sh
 
+      - name: Collect IPA checksum
+        run: (cd apps/mobile/artifacts && shasum -a 256 TasteChef-unsigned.ipa > TasteChef-unsigned.ipa.sha256)
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v7
         with:
           name: tastechef-ipa
-          path: apps/mobile/artifacts/TasteChef-unsigned.ipa
+          path: |
+            apps/mobile/artifacts/TasteChef-unsigned.ipa
+            apps/mobile/artifacts/TasteChef-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -167,7 +205,8 @@ jobs:
           prerelease: true
           make_latest: false
           body: |
-            Builds from the latest `main` commit. This release is replaced on every push.
+            Builds from the latest `main` commit, using the current TasteChef design system.
+            This release is replaced on every push.
 
             ## Android
             Download `TasteChef-debug.apk`, open it on the phone, and allow
@@ -179,9 +218,13 @@ jobs:
             Sideloadly or Xcode. iOS will not install an unsigned IPA by tapping it,
             because Apple requires a signing certificate for direct install. A free
             Apple ID works with AltStore/Sideloadly and signs the app for 7 days.
+
+            SHA-256 checksums are published next to each file.
           files: |
             dist/TasteChef-debug.apk
             dist/TasteChef-unsigned.ipa
+            dist/TasteChef-debug.apk.sha256
+            dist/TasteChef-unsigned.ipa.sha256
           fail_on_unmatched_files: true
 
       - name: Attach builds to release
@@ -191,4 +234,6 @@ jobs:
           files: |
             dist/TasteChef-debug.apk
             dist/TasteChef-unsigned.ipa
+            dist/TasteChef-debug.apk.sha256
+            dist/TasteChef-unsigned.ipa.sha256
           fail_on_unmatched_files: true

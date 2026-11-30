@@ -146,9 +146,10 @@ rolling **mobile-latest** prerelease, so these links always point at the newest
 - **Android APK:** https://github.com/mickeykera/taste_chef/releases/download/mobile-latest/TasteChef-debug.apk
 - **iOS IPA (unsigned):** https://github.com/mickeykera/taste_chef/releases/download/mobile-latest/TasteChef-unsigned.ipa
 
-The same files are available in the **Mobile builds** workflow run under
+The same files are available in the **Mobile builds (APK & IPA)** workflow run under
 **Artifacts** (`tastechef-apk`, `tastechef-ipa`). Publishing a GitHub Release
-also attaches both files to that release.
+also attaches both files to that release. SHA-256 checksums are published
+alongside each build.
 
 **Android:** open the APK on the phone and allow "Install unknown apps" when
 asked. It is signed with the standard Android debug key — fine for testing, not

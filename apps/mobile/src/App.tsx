@@ -8,6 +8,7 @@ import { PantryScreen } from './screens/Pantry';
 import { TasteScreen } from './screens/Taste';
 import { SavedScreen } from './screens/Saved';
 import { ProfileScreen } from './screens/Profile';
+import { BowlIcon } from './icons';
 
 export function App() {
   const { state } = useStore();
@@ -24,6 +25,16 @@ export function App() {
 
   return (
     <div className="app">
+      <header className="app-header">
+        <div className="app-header-inner">
+          <span className="brand-mark">
+            <BowlIcon size={18} /> TasteChef
+          </span>
+          <span className="offline-badge">
+            <span className="offline-dot" /> Offline chef
+          </span>
+        </div>
+      </header>
       <main className="app-main" key={screen}>
         {screen === 'generate' && (
           <GenerateScreen onOpenRecipe={setSelected} onNavigate={setScreen} />

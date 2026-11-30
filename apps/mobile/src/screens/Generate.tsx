@@ -19,11 +19,18 @@ import {
 } from '../icons';
 
 const SLOTS: Array<{ id: MealSlot; label: string; icon: typeof SunIcon }> = [
-  { id: 'breakfast', label: 'Morning', icon: SunriseIcon },
-  { id: 'lunch', label: 'Midday', icon: SunIcon },
-  { id: 'dinner', label: 'Evening', icon: MoonIcon },
+  { id: 'breakfast', label: 'Breakfast', icon: SunriseIcon },
+  { id: 'lunch', label: 'Lunch', icon: SunIcon },
+  { id: 'dinner', label: 'Dinner', icon: MoonIcon },
   { id: 'snack', label: 'Snack', icon: LeafIcon },
 ];
+
+const GOAL_LABELS = {
+  lose_weight: 'Lose weight',
+  maintain: 'Maintain',
+  build_muscle: 'Build muscle',
+  eat_healthier: 'Eat healthier',
+} as const;
 
 const STRICTNESS: Array<{ id: Strictness; label: string }> = [
   { id: 'pantry_only', label: 'Pantry only' },
@@ -139,14 +146,6 @@ export function GenerateScreen({
   return (
     <div className="screen generate-screen">
       <header className="screen-head">
-        <div className="brand-row">
-          <span className="brand-mark">
-            <BowlIcon size={18} /> TasteChef
-          </span>
-          <span className="offline-badge">
-            <span className="offline-dot" /> Offline chef
-          </span>
-        </div>
         <p className="eyebrow">
           {greeting()}
           {firstName ? `, ${firstName}` : ''}
@@ -208,6 +207,18 @@ export function GenerateScreen({
             <span className="muted-small">scales every recipe</span>
           </div>
           <Stepper value={servings} onChange={setServings} min={1} max={8} label="people" />
+        </div>
+
+        <div className="goal-row">
+          <div className="control-copy">
+            <span className="field-label">Diet goal</span>
+            <span className="goal-value">
+              <LeafIcon size={15} /> {GOAL_LABELS[state.profile.dietGoal]}
+            </span>
+          </div>
+          <button type="button" className="inline-link" onClick={() => onNavigate('profile')}>
+            Edit
+          </button>
         </div>
 
         <div className="strictness-block">
