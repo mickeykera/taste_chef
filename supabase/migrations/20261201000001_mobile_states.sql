@@ -18,19 +18,23 @@ CREATE TABLE IF NOT EXISTS public.mobile_states (
 -- ============================================================
 ALTER TABLE public.mobile_states ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view own mobile state" ON public.mobile_states;
 CREATE POLICY "Users can view own mobile state"
   ON public.mobile_states FOR SELECT
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own mobile state" ON public.mobile_states;
 CREATE POLICY "Users can insert own mobile state"
   ON public.mobile_states FOR INSERT
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own mobile state" ON public.mobile_states;
 CREATE POLICY "Users can update own mobile state"
   ON public.mobile_states FOR UPDATE
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own mobile state" ON public.mobile_states;
 CREATE POLICY "Users can delete own mobile state"
   ON public.mobile_states FOR DELETE
   USING (auth.uid() = user_id);
