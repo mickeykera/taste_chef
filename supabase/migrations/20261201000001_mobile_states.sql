@@ -34,3 +34,7 @@ CREATE POLICY "Users can update own mobile state"
 CREATE POLICY "Users can delete own mobile state"
   ON public.mobile_states FOR DELETE
   USING (auth.uid() = user_id);
+
+-- The SQL editor does not add table privileges automatically. Signed-in users
+-- still only see their own row because of the policies above.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mobile_states TO authenticated;
