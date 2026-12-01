@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { DietGoal, DietType } from '@tastechef/shared';
+import { useAccount } from '../account';
 import { useStore, type ThemePreference } from '../state';
 import { Button, Chip, Field, Section, Switch } from '../components/ui';
 import {
   AlertIcon,
   BowlIcon,
   CheckIcon,
+  CloudIcon,
   LeafIcon,
   MoonIcon,
   ProfileIcon,
@@ -41,9 +43,22 @@ const THEMES: Array<{ id: ThemePreference; label: string; icon: typeof SunIcon }
   { id: 'system', label: 'System', icon: SlidersIcon },
 ];
 
-export function ProfileScreen() {
+export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
   const { state, updateProfile, setAppearance, reset } = useStore();
+  const {
+    configured,
+    email,
+    status,
+    lastSyncedAt,
+    syncError,
+    signOut,
+    syncNow,
+    exportPreferences,
+    importPreferences,
+  } = useAccount();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const { profile } = state;
   const initials = profile.name
     .split(' ')
@@ -62,6 +77,36 @@ export function ProfileScreen() {
       ? current.filter((item) => item !== diet)
       : [...current, diet];
     updateProfile({ dietTypes: next.length > 0 ? next : ['omnivore'] });
+  };
+
+  const syncStatus: string =
+    status === 'synced'
+      ? lastSyncedAt
+        ? `Synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`
+        : 'Synced'
+      : status === 'offline' || status === 'error'
+        ? (syncError ?? 'Offline — changes stay on this device until you reconnect')
+        : status === 'syncing'
+          ? 'Syncing changes…'
+          : status === 'connecting'
+            ? 'Connecting…'
+            : status === 'disabled'
+              ? 'Not available in this build'
+              : 'Not signed in';
+
+  const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const result = await importPreferences(file);
+    setImportMessage(
+      result.ok
+        ? 'Preferences imported and saved on this device.'
+        : (result.error ?? 'Could not import that file.'),
+    );
   };
 
   return (
@@ -205,8 +250,9 @@ export function ProfileScreen() {
           <div>
             <strong>Distilled chef v1</strong>
             <p>
-              A curated recipe corpus, ingredient knowledge base and tiny taste model. No network
-              calls, no API keys, no data leaving your phone.
+              A curated recipe corpus, ingredient knowledge base and tiny taste model. The
+              recipe engine runs entirely on device; if you sign in, only your preference
+              snapshot syncs to your account.
             </p>
           </div>
         </div>
@@ -219,6 +265,64 @@ export function ProfileScreen() {
         </div>
       </div>
 
+      <Section title="Cloud sync">
+        <div className="card form-card">
+          <div className="cloud-head">
+            <span className="cloud-icon">
+              <CloudIcon size={20} />
+            </span>
+            <div className="cloud-copy">
+              <strong>{email ?? (configured ? 'Not signed in' : 'Local-only build')}</strong>
+              <span
+                className={
+                  status === 'offline' || status === 'error'
+                    ? 'cloud-status is-warning'
+                    : 'cloud-status'
+                }
+              >
+                {syncStatus}
+              </span>
+            </div>
+          </div>
+
+          {!configured ? (
+            <p className="muted-small">
+              Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> when
+              building to enable accounts. Your JSON backup still works offline.
+            </p>
+          ) : email ? (
+            <>
+              <p className="muted-small">
+                Your preferences are saved to your TasteChef account and this phone. Changes sync
+                automatically.
+              </p>
+              <div className="button-row">
+                <Button
+                  variant="secondary"
+                  onClick={() => void syncNow()}
+                  disabled={status === 'syncing' || status === 'connecting'}
+                >
+                  Sync now
+                </Button>
+                <Button variant="secondary" onClick={() => void signOut()}>
+                  Sign out
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="muted-small">
+                Create an account or sign in to keep your kitchen on other phones. Offline use is
+                always available.
+              </p>
+              <Button className="full-width" onClick={onOpenAuth}>
+                Sign in or create account
+              </Button>
+            </>
+          )}
+        </div>
+      </Section>
+
       <Section title="Your data">
         <div className="card form-card">
           <p className="data-status">
@@ -226,9 +330,29 @@ export function ProfileScreen() {
           </p>
           <p className="muted-small">
             Your name, diet, goal, pantry, taste rules, generated recipes, saved recipes and
-            ratings are written to local storage as you go and restored the next time you open
-            TasteChef. Nothing is sent to a server.
+            ratings are written to local storage as you go, plus a JSON file in the app's data
+            folder on phones. Export or import that JSON to move the file yourself.
           </p>
+          <div className="button-row">
+            <Button variant="secondary" onClick={() => void exportPreferences()}>
+              Export JSON
+            </Button>
+            <Button variant="secondary" onClick={() => fileInput.current?.click()}>
+              Import JSON
+            </Button>
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={handleImport}
+          />
+          {importMessage && (
+            <p className="muted-small" role="status">
+              {importMessage}
+            </p>
+          )}
         </div>
       </Section>
 
@@ -238,7 +362,7 @@ export function ProfileScreen() {
             <div className="confirm-reset">
               <p>
                 <AlertIcon size={16} /> This erases your pantry, saved recipes and learned taste
-                model.
+                model{email ? ' on this phone and in your account' : ''}.
               </p>
               <div className="button-row">
                 <Button variant="secondary" onClick={() => setConfirmReset(false)}>

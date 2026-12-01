@@ -236,8 +236,101 @@ function loadState(): MobileState {
   return readState(STORAGE_KEY) ?? readState(STORAGE_BACKUP_KEY) ?? createDefaultState();
 }
 
+/**
+ * Parses any TasteChef snapshot (local, imported JSON, or a cloud row).
+ * Returns null when the payload is not a compatible save file.
+ */
+export function parseState(raw: unknown): MobileState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as StoredState;
+  if (parsed.version !== 1 && parsed.version !== 2) return null;
+  try {
+    return hydrateState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
+  const merged = new Map<string, T>();
+  for (const item of remote) merged.set(item.id, item);
+  for (const item of local) merged.set(item.id, item);
+  return [...merged.values()];
+}
+
+function mergePantry(
+  local: MobilePantryItem[],
+  remote: MobilePantryItem[],
+): MobilePantryItem[] {
+  const merged = new Map<string, MobilePantryItem>();
+  for (const item of remote) merged.set(item.ingredient.trim().toLowerCase(), item);
+  for (const item of local) merged.set(item.ingredient.trim().toLowerCase(), item);
+  return [...merged.values()];
+}
+
+function mergeTaste(local: MobileTasteItem[], remote: MobileTasteItem[]): MobileTasteItem[] {
+  const merged = new Map<string, MobileTasteItem>();
+  const key = (item: MobileTasteItem) =>
+    `${item.ingredient.trim().toLowerCase()}::${item.preference_type}`;
+  for (const item of remote) merged.set(key(item), item);
+  for (const item of local) merged.set(key(item), item);
+  return [...merged.values()];
+}
+
+function mergeGrocery(
+  local: MobileGroceryItem[],
+  remote: MobileGroceryItem[],
+): MobileGroceryItem[] {
+  const merged = new Map<string, MobileGroceryItem>();
+  for (const item of remote) merged.set(item.ingredient.trim().toLowerCase(), item);
+  for (const item of local) merged.set(item.ingredient.trim().toLowerCase(), item);
+  return [...merged.values()];
+}
+
+/**
+ * Combines this device's save with the cloud save when an account signs in.
+ * A fresh device takes the cloud state; a used device keeps its own choices and
+ * folds in anything the cloud has that it does not.
+ */
+export function mergeStates(local: MobileState, remote: MobileState): MobileState {
+  if (!local.onboarded) {
+    return {
+      ...remote,
+      appearance: local.appearance,
+      lastScreen: local.lastScreen,
+    };
+  }
+
+  return {
+    ...local,
+    onboarded: local.onboarded || remote.onboarded,
+    profile: {
+      ...remote.profile,
+      ...local.profile,
+      name: local.profile.name.trim() || remote.profile.name,
+      dietTypes:
+        local.profile.dietTypes.length > 0 ? local.profile.dietTypes : remote.profile.dietTypes,
+      calorieTarget: local.profile.calorieTarget ?? remote.profile.calorieTarget,
+    },
+    pantry: mergePantry(local.pantry, remote.pantry),
+    taste: mergeTaste(local.taste, remote.taste),
+    generated: mergeById(local.generated, remote.generated),
+    saved: mergeById(local.saved, remote.saved),
+    ratings: { ...remote.ratings, ...local.ratings },
+    tasteModel:
+      local.tasteModel.signals >= remote.tasteModel.signals
+        ? local.tasteModel
+        : remote.tasteModel,
+    grocery: mergeGrocery(local.grocery, remote.grocery),
+    appearance: local.appearance,
+    lastScreen: local.lastScreen,
+    generator: local.generator,
+  };
+}
+
 interface Store {
   state: MobileState;
+  replaceState: (next: MobileState) => void;
   updateProfile: (patch: Partial<MobileProfile>) => void;
   updateGenerator: (patch: Partial<GeneratorPreferences>) => void;
   setAppearance: (appearance: ThemePreference) => void;
@@ -315,6 +408,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = useCallback((patch: Partial<MobileProfile>) => {
     setState((current) => ({ ...current, profile: { ...current.profile, ...patch } }));
+  }, []);
+
+  const replaceState = useCallback((next: MobileState) => {
+    setState(parseState(next) ?? createDefaultState());
   }, []);
 
   const updateGenerator = useCallback((patch: Partial<GeneratorPreferences>) => {
@@ -486,6 +583,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(
     () => ({
       state,
+      replaceState,
       updateProfile,
       updateGenerator,
       setAppearance,
@@ -507,6 +605,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      replaceState,
       updateProfile,
       updateGenerator,
       setAppearance,

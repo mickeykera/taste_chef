@@ -122,10 +122,10 @@ export function SavedScreen({ onOpenRecipe }: { onOpenRecipe: (record: RecipeRec
 
       {state.saved.length > 0 && (
         <div className="card tip-card">
-          <strong>Offline by design</strong>
+          <strong>Offline first</strong>
           <p>
-            Saved recipes, pantry and taste rules live in this device's storage. Nothing is sent to
-            a server.
+            Saved recipes, pantry and taste rules live in this device's storage. If you sign in,
+            only the preference snapshot syncs to your TasteChef account.
           </p>
         </div>
       )}

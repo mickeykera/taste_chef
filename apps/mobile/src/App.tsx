@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAccount } from './account';
 import { useStore, type RecipeRecord } from './state';
 import { BottomNav, type Screen } from './components/BottomNav';
 import { RecipeSheet } from './components/RecipeSheet';
+import { AuthSheet } from './components/AuthSheet';
 import { Onboarding } from './screens/Onboarding';
 import { GenerateScreen } from './screens/Generate';
 import { PantryScreen } from './screens/Pantry';
 import { TasteScreen } from './screens/Taste';
 import { SavedScreen } from './screens/Saved';
 import { ProfileScreen } from './screens/Profile';
-import { BowlIcon } from './icons';
+import { BowlIcon, ProfileIcon } from './icons';
 
 export function App() {
   const { state, setLastScreen } = useStore();
+  const { email, status } = useAccount();
   const [screen, setScreen] = useState<Screen>(() => state.lastScreen);
   const [selected, setSelected] = useState<RecipeRecord | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
 
   const goTo = useCallback(
     (next: Screen) => {
@@ -53,7 +57,12 @@ export function App() {
   }, [state.appearance]);
 
   if (!state.onboarded) {
-    return <Onboarding />;
+    return (
+      <>
+        <Onboarding onOpenAuth={() => setAuthOpen(true)} />
+        <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
+      </>
+    );
   }
 
   return (
@@ -63,9 +72,34 @@ export function App() {
           <span className="brand-mark">
             <BowlIcon size={18} /> TasteChef
           </span>
-          <span className="offline-badge">
-            <span className="offline-dot" /> Offline chef
-          </span>
+          <div className="app-header-actions">
+            <span className="offline-badge">
+              <span className="offline-dot" /> Offline chef
+            </span>
+            <button
+              type="button"
+              className={`header-account ${status === 'syncing' ? 'is-syncing' : ''}`}
+              aria-label={
+                email
+                  ? `Signed in as ${email}. Open account settings.`
+                  : 'Sign in to sync your preferences'
+              }
+              onClick={() => {
+                if (email) {
+                  goTo('profile');
+                } else {
+                  setAuthOpen(true);
+                }
+              }}
+            >
+              {email ? (
+                <span className="account-initial">{email.charAt(0).toUpperCase()}</span>
+              ) : (
+                <ProfileIcon size={18} />
+              )}
+              {status === 'syncing' && <span className="account-sync-dot" aria-hidden />}
+            </button>
+          </div>
         </div>
       </header>
       <main className="app-main" key={screen}>
@@ -75,10 +109,11 @@ export function App() {
         {screen === 'pantry' && <PantryScreen />}
         {screen === 'taste' && <TasteScreen />}
         {screen === 'saved' && <SavedScreen onOpenRecipe={setSelected} />}
-        {screen === 'profile' && <ProfileScreen />}
+        {screen === 'profile' && <ProfileScreen onOpenAuth={() => setAuthOpen(true)} />}
       </main>
       <BottomNav screen={screen} onChange={goTo} />
       <RecipeSheet record={selected} onClose={() => setSelected(null)} />
+      <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
     </div>
   );
 }

@@ -26,7 +26,7 @@ const GOALS: Array<{ id: DietGoal; label: string; description: string; icon: typ
   { id: 'maintain', label: 'Maintain', description: 'Everyday balanced cooking', icon: BowlIcon },
 ];
 
-export function Onboarding() {
+export function Onboarding({ onOpenAuth }: { onOpenAuth: () => void }) {
   const { state, updateProfile, completeOnboarding } = useStore();
   const [step, setStep] = useState(0);
   const [name, setName] = useState(state.profile.name);
@@ -196,9 +196,14 @@ export function Onboarding() {
           <ArrowLeftIcon size={18} className="flip" />
         </Button>
         {step === 0 && (
-          <button type="button" className="text-button" onClick={() => setStep(2)}>
-            Skip the setup
-          </button>
+          <>
+            <button type="button" className="text-button" onClick={onOpenAuth}>
+              Already have an account? Sign in
+            </button>
+            <button type="button" className="text-button" onClick={() => setStep(2)}>
+              Skip the setup
+            </button>
+          </>
         )}
       </div>
     </div>

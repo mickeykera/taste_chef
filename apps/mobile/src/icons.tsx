@@ -62,6 +62,14 @@ export function ProfileIcon(props: IconProps) {
   );
 }
 
+export function CloudIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M7.4 18.5h9.2a3.6 3.6 0 0 0 .4-7.2 5.6 5.6 0 0 0-10.7 1.2 4.1 4.1 0 0 0 1.1 6Z" />
+    </svg>
+  );
+}
+
 export function ClockIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

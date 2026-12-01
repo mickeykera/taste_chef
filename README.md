@@ -23,14 +23,15 @@ supabase/
   migrations/   → SQL migrations (run via Supabase CLI)
 ```
 
-**External services (web/API only):**
+**External services (web/API, plus optional mobile account sync):**
 - **Supabase** — Postgres + pgvector + Auth + RLS
 - **Anthropic Claude** — recipe generation (provider-agnostic interface)
 - **OpenAI** — `text-embedding-3-small` embeddings (swappable)
 - **USDA FoodData Central** — real nutrition data (cached in DB)
 
-The Android app needs none of these. It ships the distilled engine and all
-recipe data inside the APK and works in airplane mode.
+The Android app needs none of these to generate recipes. It ships the distilled
+engine and all recipe data inside the APK and works in airplane mode; Supabase is
+only used when someone chooses to sign in and sync preferences.
 
 ---
 
@@ -72,8 +73,12 @@ Fill in:
 | `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) |
 | `OPENAI_API_KEY` | [platform.openai.com](https://platform.openai.com) |
 | `USDA_API_KEY` | [fdc.nal.usda.gov](https://fdc.nal.usda.gov/api-guide.html) (free) |
+| `VITE_SUPABASE_URL` | Same project URL, for the mobile app's optional account sync |
+| `VITE_SUPABASE_ANON_KEY` | Same anon key, for the mobile app's optional account sync |
 
 Also copy `.env` to `apps/web/.env.local` and set the `NEXT_PUBLIC_*` variables.
+For the mobile app, put the `VITE_SUPABASE_*` values in `apps/mobile/.env.local`
+(see [section 6](#6-mobile-app-offline-first-optional-account-sync)).
 
 ### 3. Supabase — local dev
 
@@ -121,7 +126,7 @@ pnpm dev
 - **Demo Mode:** Click **"🚀 Try Instant Demo"** on the landing page or login page for immediate zero-friction access without requiring Supabase or API keys.
 - **Supabase Studio:** http://localhost:54323 (when running local Supabase)
 
-### 6. Offline mobile app (no backend required)
+### 6. Mobile app (offline-first, optional account sync)
 
 ```bash
 # Browser dev server
@@ -131,13 +136,42 @@ pnpm dev:mobile
 pnpm build:mobile
 ```
 
-The mobile app is a self-contained Vite + React app. It reads and writes only
-to `localStorage` (versioned key `tastechef.mobile.v1`, with a
-`tastechef.mobile.v1.backup` snapshot) and calls the distilled engine directly —
-there is no API server, login, or network request. Name, diet, goal, pantry,
-taste rules, generator settings, saved recipes and ratings are saved as you go,
-so nothing has to be re-entered on the next launch. The app defaults to Light
-mode and offers Light, Dark and System under **You → Appearance**.
+The mobile app is a self-contained Vite + React app. It reads and writes
+`localStorage` (versioned key `tastechef.mobile.v1`, with a
+`tastechef.mobile.v1.backup` snapshot) and calls the distilled engine directly,
+so every recipe is generated on the device with no network. Name, diet, goal,
+pantry, taste rules, generator settings, saved recipes and ratings are saved as
+you go. On Android and iOS the same snapshot is also written as
+`tastechef-preferences.json` in the app's private data directory, and **You →
+Your data** can export or import that JSON. The app defaults to Light mode and
+offers Light, Dark and System under **You → Appearance**.
+
+Accounts are optional. Signing in is only for moving preferences between
+devices; the app stays fully usable while signed out or offline.
+
+**Enable account sync:**
+
+1. Apply the Supabase migrations, including
+   `supabase/migrations/20261201000001_mobile_states.sql`:
+   ```bash
+   supabase db push
+   ```
+   (or paste the migration into the Supabase SQL editor).
+2. Point the mobile build at the project's public API settings. Locally, add to
+   `apps/mobile/.env.local`:
+   ```bash
+   VITE_SUPABASE_URL=https://your-project.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-anon-key
+   ```
+3. For the APK/IPA built by GitHub Actions, add the same two names as
+   **repository variables** (Settings → Secrets and variables → Actions →
+   Variables). They are public client values, not secrets.
+
+With those values missing the app still builds and runs, and **You → Cloud
+sync** explains that the build is local-only. Signups use Supabase Auth; if
+email confirmation is enabled in the project, users confirm their email before
+the first sign-in. On sign-in the phone keeps its existing choices and folds in
+anything newer from the cloud; a fresh install restores the cloud snapshot.
 
 ---
 
@@ -363,14 +397,20 @@ or the LLM call fails, so the web app still works without external services.
 ## Mobile app architecture
 
 - **Framework:** Vite + React 18, compiled to static assets and wrapped by
-  Capacitor 7 for Android.
-- **State:** one `localStorage` document under `tastechef.mobile.v1`; no accounts.
+  Capacitor 7 for Android and iOS.
+- **State:** one versioned document under `tastechef.mobile.v1`, a
+  `tastechef.mobile.v1.backup` snapshot, and a `tastechef-preferences.json`
+  file in the app data directory on phones.
+- **Accounts (optional):** Supabase Auth for email signup/sign-in and one
+  `public.mobile_states` JSON snapshot per user, protected by RLS. Changes sync
+  after a short debounce; failures keep the local copy and retry on the next
+  change or **Sync now**.
 - **Data:** recipe templates, ingredient knowledge and the taste model are
   bundled at build time.
 - **Safety:** diet and allergen rules are enforced in code before a recipe is
   rendered, using the same `@tastechef/shared` validator as the API.
-- **Design:** warm editorial cookbook aesthetic, Fraunces + Manrope bundled
-  locally, safe-area aware, reduced-motion support, 16px inputs (no zoom).
+- **Design:** TasteChef design system, Host Grotesk bundled locally, safe-area
+  aware, reduced-motion support, 16px inputs (no zoom).
 
 To change the app id, name or scheme, edit `apps/mobile/capacitor.config.ts`
 and re-run `pnpm --filter @tastechef/mobile exec cap sync android`.
