@@ -47,14 +47,6 @@ function greeting(): string {
   return 'Good evening';
 }
 
-function defaultSlot(): MealSlot {
-  const hour = new Date().getHours();
-  if (hour < 11) return 'breakfast';
-  if (hour < 15) return 'lunch';
-  if (hour < 21) return 'dinner';
-  return 'snack';
-}
-
 /** The card only needs the first sentence; the sheet shows the full rationale. */
 function shortWhy(text: string): string {
   const match = text.match(/^[^.]*\./);
@@ -68,15 +60,35 @@ export function GenerateScreen({
   onOpenRecipe: (record: RecipeRecord) => void;
   onNavigate: (screen: Screen) => void;
 }) {
-  const { state, setGenerated } = useStore();
-  const [mealSlot, setMealSlot] = useState<MealSlot>(defaultSlot);
-  const [mood, setMood] = useState('');
-  const [maxTime, setMaxTime] = useState(30);
-  const [servings, setServings] = useState(2);
-  const [strictness, setStrictness] = useState<Strictness>('allow_3');
+  const { state, setGenerated, updateGenerator } = useStore();
+  const [mealSlot, setMealSlot] = useState<MealSlot>(state.generator.mealSlot);
+  const [mood, setMood] = useState(state.generator.mood);
+  const [maxTime, setMaxTime] = useState(state.generator.maxTime);
+  const [servings, setServings] = useState(state.generator.servings);
+  const [strictness, setStrictness] = useState<Strictness>(state.generator.strictness);
   const [meta, setMeta] = useState<GenerateMeta | null>(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef<number | null>(null);
+
+  const chooseSlot = (slot: MealSlot) => {
+    setMealSlot(slot);
+    updateGenerator({ mealSlot: slot });
+  };
+
+  const chooseTime = (value: number) => {
+    setMaxTime(value);
+    updateGenerator({ maxTime: value });
+  };
+
+  const chooseServings = (value: number) => {
+    setServings(value);
+    updateGenerator({ servings: value });
+  };
+
+  const chooseStrictness = (value: Strictness) => {
+    setStrictness(value);
+    updateGenerator({ strictness: value });
+  };
 
   useEffect(() => {
     return () => {
@@ -129,6 +141,7 @@ export function GenerateScreen({
 
   const generate = () => {
     setBusy(true);
+    updateGenerator({ mood });
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       const result = generateRecipes(context, { count: 3, tasteModel: state.tasteModel });
@@ -165,7 +178,7 @@ export function GenerateScreen({
               type="button"
               className={`slot ${mealSlot === id ? 'is-active' : ''}`}
               aria-pressed={mealSlot === id}
-              onClick={() => setMealSlot(id)}
+              onClick={() => chooseSlot(id)}
             >
               <Icon size={20} />
               <span>{label}</span>
@@ -180,6 +193,7 @@ export function GenerateScreen({
             placeholder="cozy, spicy, something with rice…"
             value={mood}
             onChange={(event) => setMood(event.target.value)}
+            onBlur={() => updateGenerator({ mood })}
             enterKeyHint="done"
           />
         </label>
@@ -197,7 +211,7 @@ export function GenerateScreen({
             step={5}
             value={maxTime}
             aria-label="Maximum cooking time"
-            onChange={(event) => setMaxTime(Number(event.target.value))}
+            onChange={(event) => chooseTime(Number(event.target.value))}
           />
         </div>
 
@@ -206,7 +220,7 @@ export function GenerateScreen({
             <span className="field-label">Servings</span>
             <span className="muted-small">scales every recipe</span>
           </div>
-          <Stepper value={servings} onChange={setServings} min={1} max={8} label="people" />
+          <Stepper value={servings} onChange={chooseServings} min={1} max={8} label="people" />
         </div>
 
         <div className="goal-row">
@@ -228,7 +242,7 @@ export function GenerateScreen({
               <Chip
                 key={option.id}
                 active={strictness === option.id}
-                onClick={() => setStrictness(option.id)}
+                onClick={() => chooseStrictness(option.id)}
               >
                 {option.label}
               </Chip>

@@ -20,7 +20,7 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --bg: #ffffff;
   --surface: #f7f6f6;
@@ -50,8 +50,36 @@
   --font-display: 'Host Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
+/* Explicit dark mode chosen in Profile. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #141314;
+  --surface: #1c1b1c;
+  --card: #1c1b1c;
+  --card-soft: #1c1b1c;
+  --ink: #fcfcfd;
+  --body: #c9c8c9;
+  --muted: #a3a2a3;
+  --muted-soft: #a3a2a3;
+  --line: #2e2d2e;
+  --line-strong: #3b3a3b;
+  --accent: #6b87ff;
+  --accent-hover: #8ba0ff;
+  --accent-soft: rgba(107, 135, 255, 0.14);
+  --accent-fg: #0b0b0c;
+  --inverse: #fcfcfd;
+  --inverse-fg: #141314;
+  --danger: #ff8a80;
+  --danger-soft: rgba(255, 138, 128, 0.12);
+  --nav-bg: rgba(20, 19, 20, 0.94);
+  --header-bg: rgba(20, 19, 20, 0.92);
+  --backdrop: rgba(0, 0, 0, 0.62);
+}
+
+/* System mode: follow the phone unless the user picked Light. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
     --bg: #141314;
     --surface: #1c1b1c;
     --card: #1c1b1c;
@@ -1435,6 +1463,59 @@ svg {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 13px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.14s ease;
+}
+
+.theme-option:active {
+  transform: scale(0.97);
+}
+
+.theme-option.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.data-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.data-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
 }
 
 .switch-row {

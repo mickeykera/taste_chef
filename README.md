@@ -132,8 +132,12 @@ pnpm build:mobile
 ```
 
 The mobile app is a self-contained Vite + React app. It reads and writes only
-to `localStorage` (versioned key `tastechef.mobile.v1`) and calls the distilled
-engine directly — there is no API server, login, or network request.
+to `localStorage` (versioned key `tastechef.mobile.v1`, with a
+`tastechef.mobile.v1.backup` snapshot) and calls the distilled engine directly —
+there is no API server, login, or network request. Name, diet, goal, pantry,
+taste rules, generator settings, saved recipes and ratings are saved as you go,
+so nothing has to be re-entered on the next launch. The app defaults to Light
+mode and offers Light, Dark and System under **You → Appearance**.
 
 ---
 

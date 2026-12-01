@@ -1,8 +1,17 @@
 import { useState } from 'react';
 import type { DietGoal, DietType } from '@tastechef/shared';
-import { useStore } from '../state';
+import { useStore, type ThemePreference } from '../state';
 import { Button, Chip, Field, Section, Switch } from '../components/ui';
-import { AlertIcon, BowlIcon, CheckIcon, LeafIcon, ProfileIcon } from '../icons';
+import {
+  AlertIcon,
+  BowlIcon,
+  CheckIcon,
+  LeafIcon,
+  MoonIcon,
+  ProfileIcon,
+  SlidersIcon,
+  SunIcon,
+} from '../icons';
 
 const DIETS: Array<{ id: DietType; label: string }> = [
   { id: 'omnivore', label: 'Omnivore' },
@@ -26,8 +35,14 @@ const GOALS: Array<{ id: DietGoal; label: string }> = [
   { id: 'maintain', label: 'Maintain' },
 ];
 
+const THEMES: Array<{ id: ThemePreference; label: string; icon: typeof SunIcon }> = [
+  { id: 'light', label: 'Light', icon: SunIcon },
+  { id: 'dark', label: 'Dark', icon: MoonIcon },
+  { id: 'system', label: 'System', icon: SlidersIcon },
+];
+
 export function ProfileScreen() {
-  const { state, updateProfile, reset } = useStore();
+  const { state, updateProfile, setAppearance, reset } = useStore();
   const [confirmReset, setConfirmReset] = useState(false);
   const { profile } = state;
   const initials = profile.name
@@ -130,6 +145,28 @@ export function ProfileScreen() {
         </div>
       </Section>
 
+      <Section title="Appearance">
+        <div className="card form-card">
+          <div className="theme-options" role="group" aria-label="App appearance">
+            {THEMES.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`theme-option ${state.appearance === id ? 'is-active' : ''}`}
+                aria-pressed={state.appearance === id}
+                onClick={() => setAppearance(id)}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="muted-small">
+            Light is the default. Choose System to match your phone's light or dark setting.
+          </p>
+        </div>
+      </Section>
+
       <Section title="Kitchen rules">
         <div className="card form-card">
           <Switch
@@ -181,6 +218,19 @@ export function ProfileScreen() {
           </div>
         </div>
       </div>
+
+      <Section title="Your data">
+        <div className="card form-card">
+          <p className="data-status">
+            <span className="data-dot" /> Saved automatically on this device
+          </p>
+          <p className="muted-small">
+            Your name, diet, goal, pantry, taste rules, generated recipes, saved recipes and
+            ratings are written to local storage as you go and restored the next time you open
+            TasteChef. Nothing is sent to a server.
+          </p>
+        </div>
+      </Section>
 
       <Section title="Danger zone">
         <div className="card form-card">

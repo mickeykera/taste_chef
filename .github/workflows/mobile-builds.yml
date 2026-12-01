@@ -78,6 +78,8 @@ jobs:
           test -f apps/mobile/dist/fonts/host-grotesk-latin.woff2
           grep -Rqs --include='*.css' "Host Grotesk" apps/mobile/dist/assets
           grep -Rqsi --include='*.css' "#2e5bff" apps/mobile/dist/assets
+          grep -Rqs "tastechef.mobile.v1.backup" apps/mobile/dist/assets
+          grep -Rqs "theme-option" apps/mobile/dist/assets
           if grep -Rqs --include='*.css' --include='*.js' --include='*.html' -E "Fraunces|Manrope|#f5efe2|#bd562b" apps/mobile/dist; then
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1
@@ -152,6 +154,8 @@ jobs:
           test -f apps/mobile/dist/fonts/host-grotesk-latin.woff2
           grep -Rqs --include='*.css' "Host Grotesk" apps/mobile/dist/assets
           grep -Rqsi --include='*.css' "#2e5bff" apps/mobile/dist/assets
+          grep -Rqs "tastechef.mobile.v1.backup" apps/mobile/dist/assets
+          grep -Rqs "theme-option" apps/mobile/dist/assets
           if grep -Rqs --include='*.css' --include='*.js' --include='*.html' -E "Fraunces|Manrope|#f5efe2|#bd562b" apps/mobile/dist; then
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1

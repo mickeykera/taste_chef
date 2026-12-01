@@ -4,13 +4,13 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import type { DietGoal, DietType, GroceryItem } from '@tastechef/shared';
+import type { DietGoal, DietType, GroceryItem, MealSlot } from '@tastechef/shared';
 import type {
   DistilledRecipe,
+  Strictness,
   TasteModel,
   TasteRule,
 } from '@tastechef/distilled-ai';
@@ -21,8 +21,19 @@ import {
 } from '@tastechef/distilled-ai';
 
 export const STORAGE_KEY = 'tastechef.mobile.v1';
+export const STORAGE_BACKUP_KEY = 'tastechef.mobile.v1.backup';
 
 export type PreferenceType = 'like' | 'dislike' | 'allergy';
+export type ThemePreference = 'light' | 'dark' | 'system';
+export type MobileScreen = 'generate' | 'pantry' | 'taste' | 'saved' | 'profile';
+
+export interface GeneratorPreferences {
+  mealSlot: MealSlot;
+  mood: string;
+  maxTime: number;
+  servings: number;
+  strictness: Strictness;
+}
 
 export interface MobilePantryItem {
   id: string;
@@ -72,8 +83,11 @@ export interface MobileProfile {
 }
 
 export interface MobileState {
-  version: 1;
+  version: 2;
   onboarded: boolean;
+  appearance: ThemePreference;
+  lastScreen: MobileScreen;
+  generator: GeneratorPreferences;
   profile: MobileProfile;
   pantry: MobilePantryItem[];
   taste: MobileTasteItem[];
@@ -82,6 +96,30 @@ export interface MobileState {
   ratings: Record<string, RatingRecord>;
   tasteModel: TasteModel;
   grocery: MobileGroceryItem[];
+}
+
+const SCREENS: MobileScreen[] = ['generate', 'pantry', 'taste', 'saved', 'profile'];
+const MEAL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+const STRICTNESS_LEVELS: Strictness[] = [
+  'pantry_only',
+  'allow_1',
+  'allow_3',
+  'allow_5',
+  'any',
+];
+
+function defaultMealSlot(): MealSlot {
+  const hour = new Date().getHours();
+  if (hour < 11) return 'breakfast';
+  if (hour < 15) return 'lunch';
+  if (hour < 21) return 'dinner';
+  return 'snack';
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
 }
 
 const DEFAULT_PANTRY: MobilePantryItem[] = [
@@ -95,8 +133,17 @@ const DEFAULT_PANTRY: MobilePantryItem[] = [
 
 export function createDefaultState(): MobileState {
   return {
-    version: 1,
+    version: 2,
     onboarded: false,
+    appearance: 'light',
+    lastScreen: 'generate',
+    generator: {
+      mealSlot: defaultMealSlot(),
+      mood: '',
+      maxTime: 30,
+      servings: 2,
+      strictness: 'allow_3',
+    },
     profile: {
       name: '',
       dietTypes: ['omnivore'],
@@ -121,34 +168,80 @@ export function newId(): string {
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+type StoredState = Omit<Partial<MobileState>, 'version'> & { version?: number };
+
+function hydrateState(parsed: StoredState): MobileState {
+  const base = createDefaultState();
+  const generator = (parsed.generator ?? {}) as Partial<GeneratorPreferences>;
+  const appearance: ThemePreference =
+    parsed.appearance === 'dark' || parsed.appearance === 'system' || parsed.appearance === 'light'
+      ? parsed.appearance
+      : base.appearance;
+  const lastScreen: MobileScreen =
+    typeof parsed.lastScreen === 'string' && SCREENS.includes(parsed.lastScreen as MobileScreen)
+      ? (parsed.lastScreen as MobileScreen)
+      : base.lastScreen;
+  const mealSlot: MealSlot =
+    typeof generator.mealSlot === 'string' && MEAL_SLOTS.includes(generator.mealSlot as MealSlot)
+      ? (generator.mealSlot as MealSlot)
+      : base.generator.mealSlot;
+  const strictness: Strictness =
+    typeof generator.strictness === 'string' &&
+    STRICTNESS_LEVELS.includes(generator.strictness as Strictness)
+      ? (generator.strictness as Strictness)
+      : base.generator.strictness;
+
+  return {
+    ...base,
+    ...parsed,
+    version: 2,
+    onboarded: Boolean(parsed.onboarded),
+    appearance,
+    lastScreen,
+    generator: {
+      mealSlot,
+      mood: typeof generator.mood === 'string' ? generator.mood : '',
+      maxTime: clampInt(generator.maxTime, 10, 90, base.generator.maxTime),
+      servings: clampInt(generator.servings, 1, 8, base.generator.servings),
+      strictness,
+    },
+    profile: { ...base.profile, ...(parsed.profile ?? {}) },
+    pantry: Array.isArray(parsed.pantry) ? parsed.pantry : base.pantry,
+    taste: Array.isArray(parsed.taste) ? parsed.taste : [],
+    generated: Array.isArray(parsed.generated) ? parsed.generated : [],
+    saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+    ratings: parsed.ratings ?? {},
+    tasteModel: parsed.tasteModel ?? createTasteModel(),
+    grocery: Array.isArray(parsed.grocery) ? parsed.grocery : [],
+  };
+}
+
+/** Reads a stored snapshot, accepting both the current schema and v1 saves. */
+function readState(key: string): MobileState | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredState;
+    if (parsed.version !== 1 && parsed.version !== 2) return null;
+    return hydrateState(parsed);
+  } catch {
+    return null;
+  }
+}
+
 function loadState(): MobileState {
   if (typeof window === 'undefined') return createDefaultState();
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultState();
-    const parsed = JSON.parse(raw) as Partial<MobileState>;
-    if (parsed.version !== 1) return createDefaultState();
-    const base = createDefaultState();
-    return {
-      ...base,
-      ...parsed,
-      profile: { ...base.profile, ...(parsed.profile ?? {}) },
-      pantry: Array.isArray(parsed.pantry) ? parsed.pantry : base.pantry,
-      taste: Array.isArray(parsed.taste) ? parsed.taste : [],
-      generated: Array.isArray(parsed.generated) ? parsed.generated : [],
-      saved: Array.isArray(parsed.saved) ? parsed.saved : [],
-      ratings: parsed.ratings ?? {},
-      tasteModel: parsed.tasteModel ?? createTasteModel(),
-      grocery: Array.isArray(parsed.grocery) ? parsed.grocery : [],
-    };
-  } catch {
-    return createDefaultState();
-  }
+  // The backup keeps the last good snapshot, so a corrupt save can never wipe
+  // onboarding answers, pantry items or learned taste rules.
+  return readState(STORAGE_KEY) ?? readState(STORAGE_BACKUP_KEY) ?? createDefaultState();
 }
 
 interface Store {
   state: MobileState;
   updateProfile: (patch: Partial<MobileProfile>) => void;
+  updateGenerator: (patch: Partial<GeneratorPreferences>) => void;
+  setAppearance: (appearance: ThemePreference) => void;
+  setLastScreen: (screen: MobileScreen) => void;
   completeOnboarding: () => void;
   addPantry: (input: Omit<MobilePantryItem, 'id'>) => void;
   removePantry: (id: string) => void;
@@ -209,15 +302,12 @@ function mergeLearnedRules(existing: MobileTasteItem[], learned: TasteRule[]): M
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<MobileState>(loadState);
-  const firstRender = useRef(true);
 
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
+    const serialised = JSON.stringify(state);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(STORAGE_KEY, serialised);
+      window.localStorage.setItem(STORAGE_BACKUP_KEY, serialised);
     } catch {
       // Storage can be unavailable in private mode; the app still works.
     }
@@ -225,6 +315,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = useCallback((patch: Partial<MobileProfile>) => {
     setState((current) => ({ ...current, profile: { ...current.profile, ...patch } }));
+  }, []);
+
+  const updateGenerator = useCallback((patch: Partial<GeneratorPreferences>) => {
+    setState((current) => ({
+      ...current,
+      generator: { ...current.generator, ...patch },
+    }));
+  }, []);
+
+  const setAppearance = useCallback((appearance: ThemePreference) => {
+    setState((current) => ({ ...current, appearance }));
+  }, []);
+
+  const setLastScreen = useCallback((lastScreen: MobileScreen) => {
+    setState((current) => (current.lastScreen === lastScreen ? current : { ...current, lastScreen }));
   }, []);
 
   const completeOnboarding = useCallback(() => {
@@ -370,16 +475,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(STORAGE_BACKUP_KEY);
     } catch {
       // ignore
     }
-    setState(createDefaultState());
+    // Appearance is a device preference, not user content, so keep it.
+    setState((current) => ({ ...createDefaultState(), appearance: current.appearance }));
   }, []);
 
   const value = useMemo<Store>(
     () => ({
       state,
       updateProfile,
+      updateGenerator,
+      setAppearance,
+      setLastScreen,
       completeOnboarding,
       addPantry,
       removePantry,
@@ -398,6 +508,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [
       state,
       updateProfile,
+      updateGenerator,
+      setAppearance,
+      setLastScreen,
       completeOnboarding,
       addPantry,
       removePantry,

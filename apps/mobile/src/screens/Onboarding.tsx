@@ -40,14 +40,16 @@ export function Onboarding() {
   const toggleDiet = (diet: DietType) => {
     if (diet === 'omnivore') {
       setDiets(['omnivore']);
+      updateProfile({ dietTypes: ['omnivore'] });
       return;
     }
-    setDiets((current) => {
-      const withoutOmnivore = current.filter((item) => item !== 'omnivore');
-      return withoutOmnivore.includes(diet)
-        ? withoutOmnivore.filter((item) => item !== diet)
-        : [...withoutOmnivore, diet];
-    });
+    const withoutOmnivore = diets.filter((item) => item !== 'omnivore');
+    const next = withoutOmnivore.includes(diet)
+      ? withoutOmnivore.filter((item) => item !== diet)
+      : [...withoutOmnivore, diet];
+    const dietTypes: DietType[] = next.length > 0 ? next : ['omnivore'];
+    setDiets(dietTypes);
+    updateProfile({ dietTypes });
   };
 
   const finish = () => {
@@ -102,7 +104,10 @@ export function Onboarding() {
             label="What should I call you?"
             placeholder="Your name"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              updateProfile({ name: event.target.value });
+            }}
             autoComplete="given-name"
             enterKeyHint="next"
           />
@@ -143,7 +148,10 @@ export function Onboarding() {
                 key={id}
                 type="button"
                 className={`goal-card ${goal === id ? 'is-active' : ''}`}
-                onClick={() => setGoal(id)}
+                onClick={() => {
+                  setGoal(id);
+                  updateProfile({ dietGoal: id });
+                }}
               >
                 <span className="goal-icon"><Icon size={22} /></span>
                 <span className="goal-copy">
@@ -159,12 +167,19 @@ export function Onboarding() {
             placeholder="e.g. 2000"
             inputMode="numeric"
             value={calorieTarget}
-            onChange={(event) => setCalorieTarget(event.target.value.replace(/[^0-9]/g, ''))}
+            onChange={(event) => {
+              const next = event.target.value.replace(/[^0-9]/g, '');
+              setCalorieTarget(next);
+              updateProfile({ calorieTarget: next ? Number(next) : null });
+            }}
           />
           <div className="card compact">
             <Switch
               checked={assumeStaples}
-              onChange={setAssumeStaples}
+              onChange={(next) => {
+                setAssumeStaples(next);
+                updateProfile({ assumeStaples: next });
+              }}
               label="Assume basic staples"
               description="Salt, pepper, olive oil, water and sugar are always available."
             />

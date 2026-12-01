@@ -6,8 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141314" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FFFFFF" />
     <meta name="color-scheme" content="light dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -28,6 +27,37 @@
       crossorigin
     />
     <title>TasteChef</title>
+    <script>
+      // Apply the saved appearance before the first paint to avoid a flash.
+      (function () {
+        var theme = 'light';
+        try {
+          var raw =
+            localStorage.getItem('tastechef.mobile.v1') ||
+            localStorage.getItem('tastechef.mobile.v1.backup');
+          if (raw) {
+            var saved = JSON.parse(raw);
+            if (
+              saved &&
+              (saved.appearance === 'light' ||
+                saved.appearance === 'dark' ||
+                saved.appearance === 'system')
+            ) {
+              theme = saved.appearance;
+            }
+          }
+        } catch (error) {
+          // Corrupt storage is handled by the app; default to light.
+        }
+        var prefersDark =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
+        if (theme !== 'system') document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', resolved === 'dark' ? '#141314' : '#ffffff');
+      })();
+    </script>
     <style>
       html,
       body {
@@ -36,9 +66,15 @@
         color: #201f20;
       }
 
+      html[data-theme='dark'],
+      html[data-theme='dark'] body {
+        background: #141314;
+        color: #fcfcfd;
+      }
+
       @media (prefers-color-scheme: dark) {
-        html,
-        body {
+        html:not([data-theme='light']),
+        html:not([data-theme='light']) body {
           background: #141314;
           color: #fcfcfd;
         }
