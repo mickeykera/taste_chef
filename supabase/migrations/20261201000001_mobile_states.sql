@@ -3,16 +3,15 @@
 -- One JSON snapshot per account. The phone writes the same
 -- snapshot it keeps in local storage, so signing in on a new
 -- device restores pantry, diet, taste rules and saved recipes.
+--
+-- This migration is self-contained: it only depends on
+-- Supabase Auth, not on the web/API tables.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS public.mobile_states (
-  user_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   state JSONB NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE OR REPLACE TRIGGER set_mobile_states_updated_at
-  BEFORE UPDATE ON public.mobile_states
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ============================================================
 -- ROW LEVEL SECURITY
