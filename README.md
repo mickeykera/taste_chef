@@ -170,8 +170,10 @@ devices; the app stays fully usable while signed out or offline.
 With those values missing the app still builds and runs, and **You → Cloud
 sync** explains that the build is local-only. Signups use Supabase Auth; if
 email confirmation is enabled in the project, users confirm their email before
-the first sign-in. On sign-in the phone keeps its existing choices and folds in
-anything newer from the cloud; a fresh install restores the cloud snapshot.
+the first sign-in. On sign-in a fresh install restores the cloud snapshot, while
+a phone that already has preferences keeps its own profile and merges in cloud
+pantry items, taste rules, recipes and ratings. Changes then sync automatically
+while signed in, and stay on the device if the network drops.
 
 ---
 
