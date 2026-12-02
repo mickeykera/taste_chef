@@ -1,5 +1,5 @@
-import type { DietType, MealSlot, RecipeIngredient, RecipeStep, Substitution } from '@tastechef/shared';
-import { checkAllergens } from '@tastechef/shared';
+import type { DietGuidance, DietType, MealSlot, RecipeIngredient, RecipeStep, Substitution } from '@tastechef/shared';
+import { checkAllergens, dietAllowsIngredient, dietGuidanceFor, dietPreferenceScore } from '@tastechef/shared';
 import { getIngredientInfo, sameIngredient } from './ingredients.js';
 import { dietCompatible, dietLabel, estimateDietFlags, estimateNutrition, type DietFlags } from './nutrition.js';
 import { RECIPE_TEMPLATES } from './recipes.js';
@@ -213,11 +213,35 @@ function isHighCarbName(name: string): boolean {
   return HIGH_CARB_TERMS.some((term) => normalized.includes(term));
 }
 
-function ingredientAllowed(info: IngredientInfo, dietTypes: DietType[]): boolean {
+function ingredientFacts(info: IngredientInfo) {
+  return {
+    name: info.name,
+    aliases: info.aliases,
+    category: info.category,
+    tags: info.tags,
+    allergens: info.allergens,
+    animal: info.animal,
+  };
+}
+
+function ingredientAllowed(
+  info: IngredientInfo,
+  dietTypes: DietType[],
+  customDiets: DietGuidance[] = [],
+): boolean {
+  const facts = ingredientFacts(info);
+
+  // Every researched custom diet is an additional hard filter. Allergens and
+  // explicit taste constraints are checked separately and always win.
+  if (!customDiets.every((diet) => dietAllowsIngredient(diet, facts))) return false;
+
   const selected = dietTypes.filter((diet) => diet !== 'omnivore');
   if (selected.length === 0) return true;
 
   return selected.every((diet) => {
+    const guidance = dietGuidanceFor(diet);
+    if (guidance && !dietAllowsIngredient(guidance, facts)) return false;
+
     switch (diet) {
       case 'vegetarian':
         return info.animal !== 'meat' && info.animal !== 'seafood';
@@ -230,6 +254,7 @@ function ingredientAllowed(info: IngredientInfo, dietTypes: DietType[]): boolean
       case 'dairy_free':
         return !info.allergens.includes('dairy') && info.animal !== 'dairy';
       case 'paleo':
+      case 'whole30':
         return !['grain', 'legume', 'dairy', 'sweetener'].includes(info.category);
       case 'keto':
       case 'low_carb':
@@ -239,10 +264,38 @@ function ingredientAllowed(info: IngredientInfo, dietTypes: DietType[]): boolean
       case 'kosher':
         return !info.tags.includes('pork') && !info.allergens.includes('shellfish');
       case 'high_protein':
+      case 'mediterranean':
+      case 'dash':
+      case 'flexitarian':
+      case 'low_fodmap':
+      case 'anti_inflammatory':
+      case 'heart_healthy':
+      case 'diabetic_friendly':
       default:
         return true;
     }
   });
+}
+
+/** Soft score that nudges dishes toward the selected diets. */
+function dietFitScore(
+  ingredients: Array<{ name: string }>,
+  dietTypes: DietType[],
+  customDiets: DietGuidance[],
+): number {
+  let score = 0;
+  for (const ingredient of ingredients) {
+    const info = getIngredientInfo(ingredient.name);
+    const facts = ingredientFacts(info);
+    for (const diet of dietTypes) {
+      const guidance = dietGuidanceFor(diet);
+      if (guidance) score += dietPreferenceScore(guidance, facts);
+    }
+    for (const diet of customDiets) {
+      score += dietPreferenceScore(diet, facts);
+    }
+  }
+  return clamp(score * 0.35, -3, 5);
 }
 
 function findDislike(name: string, dislikes: TasteRule[]): TasteRule | undefined {
@@ -349,6 +402,7 @@ function findReplacement(
   hardConstraints: string[],
   dislikes: TasteRule[],
   pantry: PantryIndex,
+  customDiets: DietGuidance[] = [],
 ): { name: string; reason: string } | null {
   const normalized = normalizeName(name);
   const specific = SPECIFIC_SWAPS[normalized] ?? [];
@@ -360,7 +414,7 @@ function findReplacement(
 
   const allowed = candidates.filter((candidate) => {
     const candidateInfo = getIngredientInfo(candidate);
-    if (!ingredientAllowed(candidateInfo, dietTypes)) return false;
+    if (!ingredientAllowed(candidateInfo, dietTypes, customDiets)) return false;
     if (!checkAllergens([candidate], hardConstraints).safe) return false;
     const dislike = findDislike(candidate, dislikes);
     if (dislike && (dislike.acceptable_when ?? []).length === 0) return false;
@@ -378,6 +432,9 @@ function findReplacement(
     const aCategory = aInfo.category === info.category ? 0 : 1;
     const bCategory = bInfo.category === info.category ? 0 : 1;
     if (aCategory !== bCategory) return aCategory - bCategory;
+    const aFit = dietTypes.reduce((sum, diet) => sum + dietPreferenceScore(dietGuidanceFor(diet), ingredientFacts(aInfo)), 0);
+    const bFit = dietTypes.reduce((sum, diet) => sum + dietPreferenceScore(dietGuidanceFor(diet), ingredientFacts(bInfo)), 0);
+    if (aFit !== bFit) return bFit - aFit;
     return a.length - b.length;
   });
 
@@ -487,6 +544,8 @@ function buildWhyItFits(
   const dietText = (context.profile.dietTypes ?? [])
     .filter((diet) => diet !== 'omnivore')
     .map(dietLabel);
+  const customDietText = (context.profile.customDiets ?? []).map((diet) => diet.name);
+  const allDietText = [...dietText, ...customDietText];
 
   const sentences: string[] = [];
   if (available > 0) {
@@ -497,7 +556,7 @@ function buildWhyItFits(
     sentences.push(`A simple ${template.cuisine} recipe built around ${joinWithAnd(ingredients.slice(0, 2).map((i) => i.name))}.`);
   }
 
-  const profileText = dietText.length > 0 ? `your ${joinWithAnd(dietText)} profile` : 'your preferences';
+  const profileText = allDietText.length > 0 ? `your ${joinWithAnd(allDietText)} profile` : 'your preferences';
   const goalText =
     context.profile.dietGoal === 'lose_weight'
       ? 'a lighter, protein-forward plate'
@@ -538,6 +597,7 @@ function adaptTemplate(
   hardConstraints: string[],
   dislikes: TasteRule[],
   likes: TasteRule[],
+  customDiets: DietGuidance[] = [],
 ): Candidate | null {
   const totalTime = template.prepTimeMin + template.cookTimeMin;
   if (totalTime > context.maxTimeMin * timeTolerance) return null;
@@ -554,12 +614,12 @@ function adaptTemplate(
     let name = originalName;
     const optional = Boolean(templateIngredient.optional);
 
-    const dietBlocked = !ingredientAllowed(info, dietTypes);
+    const dietBlocked = !ingredientAllowed(info, dietTypes, customDiets);
     const allergenBlocked = !checkAllergens([name], hardConstraints).safe;
     const dislike = findDislike(name, dislikes);
 
     if (dietBlocked || allergenBlocked) {
-      const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry);
+      const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
       if (replacement) {
         substitutions.push({
           original: name,
@@ -590,7 +650,7 @@ function adaptTemplate(
             tradeoff: `Avoids the ${adaptation.textureWord} texture you dislike.`,
           });
         } else {
-          const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry);
+          const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
           if (replacement) {
             substitutions.push({
               original: name,
@@ -713,6 +773,7 @@ function adaptTemplate(
     goalScore(flags, context) * 1.2 +
     likedCount * 0.45 -
     dislikedCount * 0.8 +
+    dietFitScore(ingredients, dietTypes, customDiets) +
     (1 - totalTime / Math.max(1, context.maxTimeMin)) * 0.6 -
     missing.length * 0.55;
 
@@ -837,6 +898,7 @@ function synthesizeRecipe(
   likes: TasteRule[],
   random: () => number,
   variant: number,
+  customDiets: DietGuidance[] = [],
 ): Candidate | null {
   const available = safePantryIngredients(pantry);
 
@@ -853,7 +915,7 @@ function synthesizeRecipe(
     'salmon',
   ].filter((name) => {
     const info = getIngredientInfo(name);
-    return ingredientAllowed(info, dietTypes) && checkAllergens([name], hardConstraints).safe;
+    return ingredientAllowed(info, dietTypes, customDiets) && checkAllergens([name], hardConstraints).safe;
   });
 
   const basePool = [
@@ -865,7 +927,7 @@ function synthesizeRecipe(
     'potato',
   ].filter((name) => {
     const info = getIngredientInfo(name);
-    return ingredientAllowed(info, dietTypes) && checkAllergens([name], hardConstraints).safe;
+    return ingredientAllowed(info, dietTypes, customDiets) && checkAllergens([name], hardConstraints).safe;
   });
 
   const vegPool = [
@@ -878,7 +940,7 @@ function synthesizeRecipe(
     'onion',
   ].filter((name) => {
     const info = getIngredientInfo(name);
-    if (!ingredientAllowed(info, dietTypes)) return false;
+    if (!ingredientAllowed(info, dietTypes, customDiets)) return false;
     if (!checkAllergens([name], hardConstraints).safe) return false;
     const dislike = findDislike(name, dislikes);
     return !dislike || (dislike.acceptable_when ?? []).length > 0;
@@ -905,8 +967,8 @@ function synthesizeRecipe(
   const substitutions: Substitution[] = [];
   for (const raw of rawIngredients) {
     const info = getIngredientInfo(raw.name);
-    if (!ingredientAllowed(info, dietTypes) || !checkAllergens([raw.name], hardConstraints).safe) {
-      const replacement = findReplacement(raw.name, info, dietTypes, hardConstraints, dislikes, pantry);
+    if (!ingredientAllowed(info, dietTypes, customDiets) || !checkAllergens([raw.name], hardConstraints).safe) {
+      const replacement = findReplacement(raw.name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
       if (replacement) {
         substitutions.push({
           original: raw.name,
@@ -1015,6 +1077,7 @@ function synthesizeRecipe(
   candidate.score =
     1.5 +
     (ingredients.filter((i) => i.in_pantry).length / Math.max(1, ingredients.length)) * 2 +
+    dietFitScore(ingredients, dietTypes, customDiets) +
     (likes.length > 0 ? 0.2 : 0);
 
   return candidate;
@@ -1025,6 +1088,7 @@ function makeSafeFallback(
   pantry: PantryIndex,
   dietTypes: DietType[],
   hardConstraints: string[],
+  customDiets: DietGuidance[] = [],
 ): DistilledRecipe | null {
   const candidates = [
     'tofu',
@@ -1046,7 +1110,7 @@ function makeSafeFallback(
 
   const safe = candidates.filter((name) => {
     const info = getIngredientInfo(name);
-    return ingredientAllowed(info, dietTypes) && checkAllergens([name], hardConstraints).safe;
+    return ingredientAllowed(info, dietTypes, customDiets) && checkAllergens([name], hardConstraints).safe;
   });
 
   if (safe.length < 2) return null;
@@ -1102,6 +1166,7 @@ export function generateRecipes(context: RecipeContext, options: GenerateOptions
   const random = mulberry32(seed);
   const count = clamp(options.count ?? 3, 1, 5);
   const dietTypes = context.profile.dietTypes ?? [];
+  const customDiets = context.profile.customDiets ?? [];
   const assumeStaples = context.profile.assumeStaples ?? true;
   const pantry = makePantryIndex(context.pantry ?? [], assumeStaples);
 
@@ -1169,6 +1234,7 @@ export function generateRecipes(context: RecipeContext, options: GenerateOptions
         hardConstraints,
         dislikes,
         likes,
+        customDiets,
       );
       if (!adapted) continue;
 
@@ -1202,6 +1268,7 @@ export function generateRecipes(context: RecipeContext, options: GenerateOptions
       likes,
       random,
       synthesisVariant,
+      customDiets,
     );
     if (synthesized) {
       if (picked.some((candidate) => candidate.template.title === synthesized.template.title)) {
@@ -1215,7 +1282,7 @@ export function generateRecipes(context: RecipeContext, options: GenerateOptions
   }
 
   if (picked.length === 0) {
-    const fallback = makeSafeFallback(context, pantry, dietTypes, hardConstraints);
+    const fallback = makeSafeFallback(context, pantry, dietTypes, hardConstraints, customDiets);
     if (fallback) {
       notes.push('Your pantry was very tight, so I built one safe, flexible skillet.');
       return {
@@ -1248,6 +1315,7 @@ export function generateRecipes(context: RecipeContext, options: GenerateOptions
         hardConstraints,
         dislikes,
         likes,
+        customDiets,
       );
       if (!adapted) continue;
       adapted.score = scoreCandidate(adapted, context, pantry, options, context.mealSlot) - 0.5;

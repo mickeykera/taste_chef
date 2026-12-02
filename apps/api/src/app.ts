@@ -7,6 +7,7 @@ import { pantryRoutes } from './routes/pantry.js';
 import { tasteRoutes } from './routes/taste.js';
 import { recipeRoutes } from './routes/recipe.js';
 import { groceryRoutes } from './routes/grocery.js';
+import { dietRoutes } from './routes/diets.js';
 import { rateLimitMiddleware } from './middleware/rateLimit.js';
 
 export const app = new Hono();
@@ -43,6 +44,7 @@ app.route('/api/v1/pantry', pantryRoutes);
 app.route('/api/v1/taste', tasteRoutes);
 app.route('/api/v1/recipes', recipeRoutes);
 app.route('/api/v1/grocery', groceryRoutes);
+app.route('/api/v1/diets', dietRoutes);
 
 // 404 handler
 app.notFound((c) => c.json({ error: 'Not found' }, 404));

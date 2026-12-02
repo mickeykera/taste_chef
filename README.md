@@ -162,10 +162,13 @@ devices; the app stays fully usable while signed out or offline.
    ```bash
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your-anon-key
+   # Optional: online custom-diet research. Omit to stay fully offline.
+   VITE_API_URL=http://localhost:3001
    ```
-3. For the APK/IPA built by GitHub Actions, add the same two names as
+3. For the APK/IPA built by GitHub Actions, add the same names as
    **repository variables** (Settings → Secrets and variables → Actions →
-   Variables). They are public client values, not secrets.
+   Variables). They are public client values, not secrets. Add
+   `VITE_API_URL` there too if you want online diet research in the shipped app.
 
 With those values missing the app still builds and runs, and **You → Cloud
 sync** explains that the build is local-only. Signups use Supabase Auth; if
@@ -174,6 +177,32 @@ the first sign-in. On sign-in a fresh install restores the cloud snapshot, while
 a phone that already has preferences keeps its own profile and merges in cloud
 pantry items, taste rules, recipes and ratings. Changes then sync automatically
 while signed in, and stay on the device if the network drops.
+
+**Diets and custom diet research:**
+
+TasteChef ships 20 built-in diet presets: omnivore, flexitarian, Mediterranean,
+vegetarian, vegan, pescatarian, high protein, low carb, keto, diabetic friendly,
+gluten free, dairy free, paleo, Whole30, low FODMAP, anti-inflammatory,
+heart healthy, DASH, halal and kosher. Every preset has structured rules —
+excluded ingredients, food groups and tags, plus preferred foods and soft
+preferences — in `packages/shared/src/diets.ts`. The same rules feed the
+offline chef, the API prompt and the post-generation safety check.
+
+In onboarding and under **You → Diet** you can also type any diet name. With an
+API URL configured, the app asks the server to research it; the server uses
+Tavily or Brave when a key is configured, falls back to keyless Wikipedia
+summaries, and extracts concrete foods and rules with the LLM when one is
+available. Without an API URL, the app still searches Wikipedia directly from
+the device. Only the diet name leaves the device. If the device is offline, a
+local knowledge-base resolver turns the name into the same structured rules,
+and an unrecognised diet stays a low-confidence whole-food preference instead
+of inventing restrictions. Researched diets are cached in the local
+snapshot/cloud save, so cooking never waits on the network.
+
+The web app keeps the same presets and a custom-diet lookup on the profile page.
+The API exposes the catalogue at `GET /api/v1/diets` and research at
+`POST /api/v1/diets/research`. Both are public and rate-limited; recipe
+generation remains authenticated.
 
 ---
 

@@ -1,10 +1,19 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Check, Gauge, Save, Target, UserRound } from 'lucide-react';
+import { Check, Gauge, Save, Sparkles, Target, UserRound, X } from 'lucide-react';
 import { getAuthSession } from '@/lib/auth';
 import { api } from '@/lib/api';
-import type { Profile, DietType, DietGoal, ActivityLevel } from '@tastechef/shared';
+import {
+  DIET_PRESETS,
+  DietGuidanceSchema,
+  matchDietPreset,
+  type DietGuidance,
+  type Profile,
+  type DietType,
+  type DietGoal,
+  type ActivityLevel,
+} from '@tastechef/shared';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,20 +24,15 @@ import { ErrorState } from '@/components/ui/states';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 
-const DIET_TYPES: { value: DietType; label: string }[] = [
-  { value: 'omnivore', label: 'Omnivore' },
-  { value: 'vegetarian', label: 'Vegetarian' },
-  { value: 'vegan', label: 'Vegan' },
-  { value: 'pescatarian', label: 'Pescatarian' },
-  { value: 'halal', label: 'Halal' },
-  { value: 'kosher', label: 'Kosher' },
-  { value: 'keto', label: 'Keto' },
-  { value: 'low_carb', label: 'Low carb' },
-  { value: 'high_protein', label: 'High protein' },
-  { value: 'gluten_free', label: 'Gluten free' },
-  { value: 'dairy_free', label: 'Dairy free' },
-  { value: 'paleo', label: 'Paleo' },
-];
+const API_BASE = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001';
+
+const DIET_GROUPS = [
+  { id: 'everyday', label: 'Everyday patterns' },
+  { id: 'plant', label: 'Plant-forward' },
+  { id: 'nutrition', label: 'Nutrition goals' },
+  { id: 'health', label: 'Health conditions' },
+  { id: 'religious', label: 'Religious' },
+] as const;
 
 const DIET_GOALS: { value: DietGoal; label: string; desc: string }[] = [
   { value: 'lose_weight', label: 'Lose weight', desc: 'Calorie deficit with higher protein satiety' },
@@ -56,6 +60,10 @@ export default function ProfilePage() {
   // Profile Form state
   const [displayName, setDisplayName] = useState('');
   const [dietTypes, setDietTypes] = useState<DietType[]>([]);
+  const [customDiets, setCustomDiets] = useState<DietGuidance[]>([]);
+  const [customQuery, setCustomQuery] = useState('');
+  const [customBusy, setCustomBusy] = useState(false);
+  const [customStatus, setCustomStatus] = useState<string | null>(null);
   const [dietGoal, setDietGoal] = useState<DietGoal>('maintain');
   const [age, setAge] = useState<number | ''>('');
   const [heightCm, setHeightCm] = useState<number | ''>('');
@@ -79,6 +87,7 @@ export default function ProfilePage() {
         setProfile(p);
         setDisplayName(p.display_name ?? '');
         setDietTypes((p.diet_types as DietType[]) ?? []);
+        setCustomDiets((p.custom_diets as DietGuidance[]) ?? []);
         setDietGoal(p.diet_goal ?? 'maintain');
         setAge(p.age ?? '');
         setHeightCm(p.height_cm ?? '');
@@ -137,6 +146,47 @@ export default function ProfilePage() {
     );
   };
 
+  const researchCustomDiet = async () => {
+    const name = customQuery.trim();
+    if (name.length < 2 || customBusy) return;
+
+    const preset = matchDietPreset(name);
+    if (preset) {
+      setDietTypes((prev) => (prev.includes(preset) ? prev : [...prev, preset]));
+      setCustomQuery('');
+      setCustomStatus(`“${name}” is a built-in diet, so I selected it above.`);
+      return;
+    }
+
+    setCustomBusy(true);
+    setCustomStatus('Looking up this diet…');
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/diets/research`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      if (!response.ok) throw new Error('lookup failed');
+      const body = (await response.json()) as { data?: unknown; meta?: { provider?: string } };
+      const parsed = DietGuidanceSchema.safeParse(body.data);
+      if (!parsed.success) throw new Error('invalid guidance');
+      setCustomDiets((prev) => {
+        const next = prev.filter((diet) => diet.slug !== parsed.data.slug);
+        return [...next, parsed.data].slice(-12);
+      });
+      setCustomQuery('');
+      setCustomStatus(
+        parsed.data.confidence === 'low'
+          ? `Added “${parsed.data.name}”. No specific rules could be verified, so it stays a soft preference.`
+          : `Added “${parsed.data.name}” from ${body.meta?.provider ?? 'web'} research.`,
+      );
+    } catch {
+      setCustomStatus('The diet lookup failed. Check the API connection and try again.');
+    } finally {
+      setCustomBusy(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -150,6 +200,7 @@ export default function ProfilePage() {
       await api.profile.update(session.token, {
         display_name: displayName.trim() || undefined,
         diet_types: dietTypes,
+        custom_diets: customDiets,
         diet_goal: dietGoal,
         age: age ? Number(age) : null,
         height_cm: heightCm ? Number(heightCm) : null,
@@ -238,17 +289,99 @@ export default function ProfilePage() {
             title="Diet types"
             description="Pick every style that applies. Recipes respect all selected rules."
           />
-          <div className="mt-4 flex flex-wrap gap-1.5">
-            {DIET_TYPES.map((type) => (
-              <Chip
-                key={type.value}
-                selected={dietTypes.includes(type.value)}
-                onClick={() => handleToggleDietType(type.value)}
-              >
-                {type.label}
-              </Chip>
-            ))}
+          <div className="mt-4 space-y-4">
+            {DIET_GROUPS.map((group) => {
+              const presets = DIET_PRESETS.filter((preset) => preset.group === group.id);
+              if (presets.length === 0) return null;
+              return (
+                <div key={group.id} className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    {group.label}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.map((preset) => (
+                      <Chip
+                        key={preset.id}
+                        selected={
+                          preset.id === 'omnivore'
+                            ? dietTypes.length === 0 || dietTypes.includes('omnivore')
+                            : dietTypes.includes(preset.id)
+                        }
+                        onClick={() => handleToggleDietType(preset.id)}
+                      >
+                        {preset.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
+        </Card>
+
+        <Card className="p-5 sm:p-6">
+          <CardHeader
+            title="Another diet"
+            description="Type any diet. TasteChef researches it and turns it into recipe rules."
+          />
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <Input
+              type="text"
+              value={customQuery}
+              onChange={(event) => {
+                setCustomQuery(event.target.value);
+                setCustomStatus(null);
+              }}
+              placeholder="e.g. low histamine, no pork, Mediterranean"
+              maxLength={80}
+              aria-label="Custom diet name"
+            />
+            <Button
+              type="button"
+              onClick={() => void researchCustomDiet()}
+              disabled={customBusy || customQuery.trim().length < 2}
+              className="shrink-0"
+            >
+              <Sparkles className="h-4 w-4" />
+              {customBusy ? 'Researching…' : 'Research'}
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            Only the diet name is searched. Offline, the built-in food knowledge still applies.
+          </p>
+          {customStatus && <p className="mt-2 text-xs text-muted">{customStatus}</p>}
+          {customDiets.length > 0 && (
+            <ul className="mt-4 space-y-2">
+              {customDiets.map((diet) => (
+                <li
+                  key={diet.slug}
+                  className="flex items-start justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">{diet.name}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {diet.source === 'web'
+                        ? `Web research · ${diet.confidence} confidence`
+                        : `Offline rules · ${diet.confidence} confidence`}
+                    </p>
+                    {diet.summary && (
+                      <p className="mt-1 line-clamp-2 text-xs text-muted">{diet.summary}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="rounded-md p-1 text-muted transition hover:bg-muted hover:text-foreground"
+                    aria-label={`Remove ${diet.name}`}
+                    onClick={() =>
+                      setCustomDiets((prev) => prev.filter((item) => item.slug !== diet.slug))
+                    }
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <Card className="p-5 sm:p-6">

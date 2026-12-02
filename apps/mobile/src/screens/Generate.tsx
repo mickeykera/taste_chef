@@ -108,6 +108,7 @@ export function GenerateScreen({
       mood: mood.trim() || null,
       profile: {
         dietTypes: state.profile.dietTypes,
+        customDiets: state.profile.customDiets,
         dietGoal: state.profile.dietGoal,
         calorieTarget: state.profile.calorieTarget,
         assumeStaples: state.profile.assumeStaples,

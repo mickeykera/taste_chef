@@ -1,23 +1,10 @@
 import { z } from 'zod';
+import { DietGuidanceSchema, DietTypeSchema } from './diets.js';
 
 export * from './allergens.js';
+export * from './diets.js';
 
 // ─── Profile Schemas ────────────────────────────────────────────────────────
-
-export const DietTypeSchema = z.enum([
-  'omnivore',
-  'vegetarian',
-  'vegan',
-  'pescatarian',
-  'halal',
-  'kosher',
-  'keto',
-  'low_carb',
-  'high_protein',
-  'gluten_free',
-  'dairy_free',
-  'paleo',
-]);
 
 export const DietGoalSchema = z.enum([
   'lose_weight',
@@ -46,6 +33,7 @@ export const ProfileSchema = z.object({
   id: z.string().uuid(),
   display_name: z.string().min(1).max(100),
   diet_types: z.array(DietTypeSchema).default([]),
+  custom_diets: z.array(DietGuidanceSchema).max(12).default([]),
   diet_goal: DietGoalSchema.default('maintain'),
   calorie_target: z.number().int().min(500).max(10000).optional().nullable(),
   macro_targets: MacroTargetsSchema.optional().nullable(),
@@ -61,7 +49,6 @@ export const ProfileSchema = z.object({
 
 export const UpdateProfileSchema = ProfileSchema.partial().omit({ id: true, created_at: true, updated_at: true });
 
-export type DietType = z.infer<typeof DietTypeSchema>;
 export type DietGoal = z.infer<typeof DietGoalSchema>;
 export type ActivityLevel = z.infer<typeof ActivityLevelSchema>;
 export type MacroTargets = z.infer<typeof MacroTargetsSchema>;
@@ -215,6 +202,7 @@ export const GenerateRecipeRequestSchema = z.object({
   servings: z.number().int().min(1).max(20).default(2),
   strictness: z.enum(['pantry_only', 'allow_1', 'allow_3', 'allow_5', 'any']).default('allow_3'),
   mood: z.string().max(500).optional().nullable(),
+  custom_diets: z.array(DietGuidanceSchema).max(12).optional().default([]),
 });
 
 export const GeneratedRecipeSchema = z.object({

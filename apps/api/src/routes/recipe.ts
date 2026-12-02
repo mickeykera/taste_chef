@@ -11,11 +11,17 @@ import { validateBody, getValidBody } from '../middleware/validator.js';
 import {
   GenerateRecipeRequestSchema,
   CreateRecipeRatingSchema,
+  describeDietGuidance,
+  dietAllowsIngredient,
+  dietGuidanceFor,
+  type DietGuidance,
+  type DietType,
   type GenerateRecipeRequest,
   type CreateRecipeRating,
 } from '@tastechef/shared';
 import {
   generateRecipes,
+  getIngredientInfo,
   type DistilledRecipe,
   type GenerateMeta,
   type RecipeContext,
@@ -33,6 +39,40 @@ type SupabaseAdmin = ReturnType<typeof createAdminClient>;
 function hasRealLLMKey(): boolean {
   const key = process.env['ANTHROPIC_API_KEY'];
   return Boolean(key && !key.includes('dummy') && key.length >= 20);
+}
+
+/** Code-level check that an LLM recipe still fits every selected diet. */
+function dietViolations(
+  ingredientNames: string[],
+  dietTypes: DietType[],
+  customDiets: DietGuidance[],
+): string[] {
+  const violations: string[] = [];
+  const guidance = [
+    ...dietTypes
+      .filter((diet) => diet !== 'omnivore')
+      .map((diet) => dietGuidanceFor(diet)),
+    ...customDiets,
+  ];
+
+  for (const name of ingredientNames) {
+    const info = getIngredientInfo(name);
+    const facts = {
+      name: info.name,
+      aliases: info.aliases,
+      category: info.category,
+      tags: info.tags,
+      allergens: info.allergens,
+      animal: info.animal,
+    };
+    for (const diet of guidance) {
+      if (!dietAllowsIngredient(diet, facts)) {
+        violations.push(`${info.name} (${diet.name})`);
+      }
+    }
+  }
+
+  return [...new Set(violations)];
 }
 
 /**
@@ -195,24 +235,24 @@ recipeRoutes.post(
 const LLMRecipeOutputSchema = z.object({
   recipes: z.array(
     z.object({
-      title: z.string(),
-      why_it_fits: z.string(),
+      title: z.string().min(3),
+      why_it_fits: z.string().min(20),
       ingredients: z.array(
         z.object({
-          name: z.string(),
+          name: z.string().min(1),
           quantity: z.string().optional(),
           unit: z.string().optional(),
           in_pantry: z.boolean(),
           notes: z.string().optional(),
         }),
-      ),
+      ).min(3),
       steps: z.array(
         z.object({
           order: z.number(),
-          instruction: z.string(),
+          instruction: z.string().min(10),
           duration_min: z.number().optional(),
         }),
-      ),
+      ).min(3),
       texture_notes: z.string(),
       substitutions: z
         .array(
@@ -225,9 +265,9 @@ const LLMRecipeOutputSchema = z.object({
         .default([]),
       prep_time_min: z.number(),
       cook_time_min: z.number(),
-      servings: z.number(),
+      servings: z.number().min(1),
     }),
-  ),
+  ).min(1),
 });
 
 type LLMRecipeOutput = z.infer<typeof LLMRecipeOutputSchema>;
@@ -270,6 +310,12 @@ recipeRoutes.post(
 
     const allAvailable = [...new Set([...pantryIngredients, ...staples])];
 
+    const dietTypes = (profile.diet_types as DietType[] | null) ?? [];
+    const profileCustomDiets = (profile.custom_diets as DietGuidance[] | null) ?? [];
+    const customDiets = [...profileCustomDiets, ...(body.custom_diets ?? [])].filter(
+      (diet, index, list) => list.findIndex((item) => item.slug === diet.slug) === index,
+    );
+
     // 1b. Build the context for the offline distilled chef. This is the same
     // data the prompt uses, but passed as structured constraints instead of
     // prose so the local engine can reason about it deterministically.
@@ -280,7 +326,8 @@ recipeRoutes.post(
       strictness: body.strictness,
       mood: body.mood ?? null,
       profile: {
-        dietTypes: (profile.diet_types as RecipeContext['profile']['dietTypes']) ?? [],
+        dietTypes,
+        customDiets,
         dietGoal: profile.diet_goal ?? 'maintain',
         calorieTarget: (profile.calorie_target as number | null) ?? null,
         macroTargets: (profile.macro_targets as RecipeContext['profile']['macroTargets']) ?? null,
@@ -372,16 +419,28 @@ recipeRoutes.post(
         })))}`
       : '';
 
+    const dietGuidance = [
+      ...dietTypes
+        .filter((diet) => diet !== 'omnivore')
+        .map((diet) => dietGuidanceFor(diet)),
+      ...customDiets,
+    ];
+    const dietBlocks = dietGuidance
+      .map((diet, index) => `DIET ${index + 1}\n${describeDietGuidance(diet)}`)
+      .join('\n\n');
+
     const systemPrompt = `You are TasteChef, a culinary AI assistant specializing in personalized recipe creation.
-Generate exactly 3 recipes as a JSON object matching the schema.
+Generate exactly 3 complete, cookable recipes as a JSON object matching the schema.
 
 CRITICAL HARD CONSTRAINTS (NEVER VIOLATE):
 - NEVER include any of these allergens or restricted foods: ${hardConstraints.join(', ') || 'none'}
 - Meal slot: ${body.meal_slot}
 - Max total time: ${body.max_time_min} minutes
 - Servings: ${body.servings}
-- Diet styles: ${((profile.diet_types as string[]) ?? []).join(', ') || 'omnivore'}
-
+- Daily calorie target: ${profile.calorie_target ?? 'not set'}
+- Macro targets: ${profile.macro_targets ? JSON.stringify(profile.macro_targets) : 'not set'}
+- Diet styles: ${dietTypes.join(', ') || 'omnivore'}
+${dietBlocks ? `\nDIET RULES (hard requirements, not suggestions):\n${dietBlocks}\n` : ''}
 SOFT PREFERENCES (Avoid where possible, or use allowed preparation techniques):
 - Dislikes & Texture rules: ${dislikes.map((d) => {
   const textures = ((d.texture_words as string[]) ?? []).join(', ');
@@ -396,10 +455,12 @@ ${body.mood ? `USER MOOD/CUISINE PREFERENCE: ${body.mood}` : ''}
 ${candidateContext}
 
 For each recipe:
-1. In "why_it_fits", explicitly explain why it aligns with their profile, pantry, and goal (${profile.diet_goal ?? 'maintain'}).
+1. In "why_it_fits", explicitly explain why it aligns with their diet rules, pantry, taste preferences and goal (${profile.diet_goal ?? 'maintain'}).
 2. In "texture_notes", explicitly address how any disliked textures were handled (e.g. "Mushrooms were roasted at high heat until crispy to eliminate any slimy texture").
 3. In "substitutions", list any ingredient tradeoffs made and how taste/texture was affected.
-4. Mark every ingredient with in_pantry: true/false based on PANTRY INGREDIENTS.`;
+4. Mark every ingredient with in_pantry: true/false based on PANTRY INGREDIENTS.
+5. Write the WHOLE recipe: full ingredient list with quantities and numbered steps detailed enough for someone who has never cooked it. Never abbreviate steps or write "cook as usual".
+6. Every ingredient must respect every diet rule above. If an ingredient conflicts with a diet, leave it out or use a compliant substitute.`;
 
     const userPrompt = `Generate 3 distinct, delicious ${body.meal_slot} recipes matching my profile. Respond strictly with JSON.`;
 
@@ -446,6 +507,14 @@ For each recipe:
         continue; // Drop unsafe recipe
       }
 
+      // CODE-LEVEL DIET CHECK: an LLM can drift, so enforce the same
+      // structured diet rules the offline chef uses.
+      const violations = dietViolations(ingredientNames, dietTypes, customDiets);
+      if (violations.length > 0) {
+        console.warn('Diet violation caught by code validator:', violations);
+        continue;
+      }
+
       // Calculate USDA nutrition
       let nutrition: { calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number } | undefined;
       try {
@@ -482,6 +551,21 @@ For each recipe:
     }
 
     if (savedRecipes.length === 0) {
+      // The LLM drifted outside the diet or allergen rules. Rather than fail,
+      // fall back to the deterministic chef, which enforces them in code.
+      console.warn('All LLM recipes violated constraints; using distilled chef.');
+      const { recipes, meta } = generateRecipes(distilledContext, { count: 3 });
+      const distilledSaved = await persistDistilledRecipes(supabase, userId, sessionId, recipes, meta);
+      if (distilledSaved.length > 0) {
+        return c.json({
+          data: {
+            session_id: sessionId,
+            recipes: distilledSaved,
+            engine: 'distilled-chef-v1',
+            meta,
+          },
+        });
+      }
       return c.json({ error: 'No recipes could satisfy your strict constraints safely. Please adjust your criteria.' }, 422);
     }
 

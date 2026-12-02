@@ -65,3 +65,65 @@ describe('Shared Schemas', () => {
     expect(parsed.diet_goal).toBe('build_muscle');
   });
 });
+
+import {
+  DIET_PRESETS,
+  matchDietPreset,
+  buildOfflineDietGuidance,
+  dietAllowsIngredient,
+} from './diets.js';
+
+describe('Diet knowledge', () => {
+  it('offers the expanded preset list with unique ids', () => {
+    expect(DIET_PRESETS.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(DIET_PRESETS.map((preset) => preset.id)).size).toBe(DIET_PRESETS.length);
+    expect(DIET_PRESETS.map((preset) => preset.id)).toContain('low_fodmap');
+    expect(DIET_PRESETS.map((preset) => preset.id)).toContain('mediterranean');
+  });
+
+  it('matches natural language to a built-in preset', () => {
+    expect(matchDietPreset('Mediterranean diet')).toBe('mediterranean');
+    expect(matchDietPreset('my doctor said low sodium')).toBe('dash');
+    expect(matchDietPreset('plant-based')).toBe('vegan');
+    expect(matchDietPreset('low FODMAP for IBS')).toBe('low_fodmap');
+    expect(matchDietPreset('something entirely made up')).toBeNull();
+  });
+
+  it('turns a free-text diet into offline rules', () => {
+    const guidance = buildOfflineDietGuidance('no gluten, shellfish and pork');
+    expect(guidance.source).toBe('offline');
+    expect(guidance.excludeAllergens).toContain('gluten');
+    expect(guidance.excludeAllergens).toContain('shellfish');
+    expect(guidance.excludeTags).toContain('pork');
+    expect(guidance.confidence).toBe('medium');
+  });
+
+  it('keeps unknown custom diets safe and non-blocking', () => {
+    const guidance = buildOfflineDietGuidance('the lunar phase diet');
+    expect(guidance.confidence).toBe('low');
+    expect(guidance.excludeIngredients).toEqual([]);
+    expect(guidance.excludeAnimals).toEqual([]);
+  });
+
+  it('applies exclusion lists to ingredient facts', () => {
+    const guidance = buildOfflineDietGuidance('low FODMAP');
+    expect(
+      dietAllowsIngredient(guidance, {
+        name: 'garlic',
+        category: 'vegetable',
+        tags: ['vegan'],
+        allergens: [],
+        animal: 'none',
+      }),
+    ).toBe(false);
+    expect(
+      dietAllowsIngredient(guidance, {
+        name: 'white rice',
+        category: 'grain',
+        tags: ['vegan'],
+        allergens: [],
+        animal: 'none',
+      }),
+    ).toBe(true);
+  });
+});

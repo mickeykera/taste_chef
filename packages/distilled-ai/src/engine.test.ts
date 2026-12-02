@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAllergens } from '@tastechef/shared';
+import { checkAllergens, buildOfflineDietGuidance, dietAllowsIngredient, dietGuidanceFor } from '@tastechef/shared';
 import { generateRecipes } from './engine.js';
 import { getIngredientInfo } from './ingredients.js';
 import { learnFromRating, createTasteModel } from './tasteModel.js';
@@ -205,5 +205,93 @@ describe('generateRecipes', () => {
 
     const { recipes } = generateRecipes(context(), { count: 3, seed: 13, tasteModel: model });
     expect(recipes).toHaveLength(3);
+  });
+});
+
+describe('extended diets and researched custom diets', () => {
+  const NEW_DIETS = [
+    'mediterranean',
+    'dash',
+    'flexitarian',
+    'whole30',
+    'low_fodmap',
+    'anti_inflammatory',
+    'heart_healthy',
+    'diabetic_friendly',
+  ] as const;
+
+  const dietFacts = (name: string) => {
+    const info = getIngredientInfo(name);
+    return {
+      name: info.name,
+      aliases: info.aliases,
+      category: info.category,
+      tags: info.tags,
+      allergens: info.allergens,
+      animal: info.animal,
+    };
+  };
+
+  for (const diet of NEW_DIETS) {
+    it(`keeps ${diet} recipes inside the diet rules`, () => {
+      const { recipes } = generateRecipes(
+        context({
+          profile: { ...baseContext.profile, dietTypes: [diet] },
+          pantry: [
+            ...baseContext.pantry,
+            { ingredient: 'chickpeas', quantity: '2', unit: 'can' },
+            { ingredient: 'broccoli', quantity: '1', unit: 'head' },
+            { ingredient: 'salmon', quantity: '2', unit: 'fillet' },
+            { ingredient: 'eggs', quantity: '6', unit: 'piece' },
+            { ingredient: 'oats', quantity: '1', unit: 'cup' },
+          ],
+        }),
+        { count: 3, seed: 31 },
+      );
+
+      expect(recipes.length).toBeGreaterThan(0);
+      const guidance = dietGuidanceFor(diet);
+      for (const recipe of recipes) {
+        for (const ingredient of recipe.ingredients) {
+          expect(
+            dietAllowsIngredient(guidance, dietFacts(ingredient.name)),
+            `${diet} recipe ${recipe.title} contains ${ingredient.name}`,
+          ).toBe(true);
+        }
+      }
+    });
+  }
+
+  it('applies researched custom diet exclusions without breaking generation', () => {
+    const custom = buildOfflineDietGuidance('no pork, mushrooms and dairy');
+    const { recipes } = generateRecipes(
+      context({
+        profile: {
+          ...baseContext.profile,
+          customDiets: [custom],
+        },
+      }),
+      { count: 3, seed: 41 },
+    );
+
+    expect(recipes.length).toBeGreaterThan(0);
+    for (const recipe of recipes) {
+      for (const ingredient of recipe.ingredients) {
+        expect(
+          dietAllowsIngredient(custom, dietFacts(ingredient.name)),
+          `${recipe.title} contains ${ingredient.name}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('never blocks cooking for an unrecognised custom diet', () => {
+    const custom = buildOfflineDietGuidance('the blue zone way');
+    expect(custom.confidence).toBe('low');
+    const { recipes } = generateRecipes(
+      context({ profile: { ...baseContext.profile, customDiets: [custom] } }),
+      { count: 3, seed: 43 },
+    );
+    expect(recipes.length).toBeGreaterThan(0);
   });
 });

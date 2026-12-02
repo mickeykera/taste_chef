@@ -1,23 +1,9 @@
 import { useState } from 'react';
-import type { DietGoal, DietType } from '@tastechef/shared';
+import type { DietGoal, DietGuidance, DietType } from '@tastechef/shared';
 import { useStore } from '../state';
-import { Button, Chip, Field, Switch } from '../components/ui';
-import { ArrowLeftIcon, BowlIcon, CheckIcon, FlameIcon, LeafIcon, SparkIcon } from '../icons';
-
-const DIETS: Array<{ id: DietType; label: string }> = [
-  { id: 'omnivore', label: 'Omnivore' },
-  { id: 'vegetarian', label: 'Vegetarian' },
-  { id: 'vegan', label: 'Vegan' },
-  { id: 'pescatarian', label: 'Pescatarian' },
-  { id: 'high_protein', label: 'High protein' },
-  { id: 'low_carb', label: 'Low carb' },
-  { id: 'keto', label: 'Keto' },
-  { id: 'gluten_free', label: 'Gluten free' },
-  { id: 'dairy_free', label: 'Dairy free' },
-  { id: 'paleo', label: 'Paleo' },
-  { id: 'halal', label: 'Halal' },
-  { id: 'kosher', label: 'Kosher' },
-];
+import { DietPicker } from '../components/DietPicker';
+import { Button, Field, Switch } from '../components/ui';
+import { ArrowLeftIcon, BowlIcon, FlameIcon, LeafIcon, SparkIcon } from '../icons';
 
 const GOALS: Array<{ id: DietGoal; label: string; description: string; icon: typeof FlameIcon }> = [
   { id: 'eat_healthier', label: 'Eat healthier', description: 'Balanced, whole-food plates', icon: LeafIcon },
@@ -31,31 +17,28 @@ export function Onboarding({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState(state.profile.name);
   const [diets, setDiets] = useState<DietType[]>(state.profile.dietTypes);
+  const [customDiets, setCustomDiets] = useState<DietGuidance[]>(state.profile.customDiets);
   const [goal, setGoal] = useState<DietGoal>(state.profile.dietGoal);
   const [assumeStaples, setAssumeStaples] = useState(state.profile.assumeStaples);
   const [calorieTarget, setCalorieTarget] = useState(
     state.profile.calorieTarget ? String(state.profile.calorieTarget) : '',
   );
 
-  const toggleDiet = (diet: DietType) => {
-    if (diet === 'omnivore') {
-      setDiets(['omnivore']);
-      updateProfile({ dietTypes: ['omnivore'] });
-      return;
-    }
-    const withoutOmnivore = diets.filter((item) => item !== 'omnivore');
-    const next = withoutOmnivore.includes(diet)
-      ? withoutOmnivore.filter((item) => item !== diet)
-      : [...withoutOmnivore, diet];
-    const dietTypes: DietType[] = next.length > 0 ? next : ['omnivore'];
-    setDiets(dietTypes);
-    updateProfile({ dietTypes });
+  const changeDiets = (next: DietType[]) => {
+    setDiets(next);
+    updateProfile({ dietTypes: next });
+  };
+
+  const changeCustomDiets = (next: DietGuidance[]) => {
+    setCustomDiets(next);
+    updateProfile({ customDiets: next });
   };
 
   const finish = () => {
     updateProfile({
       name: name.trim(),
       dietTypes: diets.length > 0 ? diets : ['omnivore'],
+      customDiets,
       dietGoal: goal,
       assumeStaples,
       calorieTarget: calorieTarget ? Number(calorieTarget) : null,
@@ -123,14 +106,12 @@ export function Onboarding({ onOpenAuth }: { onOpenAuth: () => void }) {
             <em>like to eat?</em>
           </h1>
           <p className="lede">Pick as many as apply. Safety rules always win.</p>
-          <div className="chip-grid">
-            {DIETS.map((diet) => (
-              <Chip key={diet.id} active={diets.includes(diet.id)} onClick={() => toggleDiet(diet.id)}>
-                {diets.includes(diet.id) && <CheckIcon size={14} />}
-                {diet.label}
-              </Chip>
-            ))}
-          </div>
+          <DietPicker
+            dietTypes={diets}
+            customDiets={customDiets}
+            onChange={changeDiets}
+            onCustomDietsChange={changeCustomDiets}
+          />
         </div>
       )}
 

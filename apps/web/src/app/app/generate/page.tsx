@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Check, ChefHat, Sparkles, Target } from 'lucide-react';
-import type { GeneratedRecipe, MealSlot } from '@tastechef/shared';
+import type { DietGuidance, GeneratedRecipe, MealSlot } from '@tastechef/shared';
 import { getAuthSession } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { PageHeader } from '@/components/ui/page-header';
@@ -48,6 +48,7 @@ export default function GeneratePage() {
   const [mood, setMood] = useState('');
   const [strictness, setStrictness] = useState<Strictness>('allow_3');
   const [goal, setGoal] = useState<DietGoal | null>(null);
+  const [customDiets, setCustomDiets] = useState<DietGuidance[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export default function GeneratePage() {
       try {
         const profile = await api.profile.get(session.token);
         setGoal(profile.diet_goal);
+        setCustomDiets(profile.custom_diets ?? []);
       } catch {
         // The generator still works without the profile read.
       }
@@ -85,6 +87,7 @@ export default function GeneratePage() {
         servings,
         strictness,
         mood: mood.trim() || undefined,
+        custom_diets: customDiets,
       });
 
       setRecipes(result.recipes);

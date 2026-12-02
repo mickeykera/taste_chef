@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { DietGoal, DietType, GroceryItem, MealSlot } from '@tastechef/shared';
+import type { DietGoal, DietType, GroceryItem, MealSlot, DietGuidance } from '@tastechef/shared';
+import { DietGuidanceSchema } from '@tastechef/shared';
 import type {
   DistilledRecipe,
   Strictness,
@@ -77,6 +78,7 @@ export interface MobileGroceryItem extends GroceryItem {
 export interface MobileProfile {
   name: string;
   dietTypes: DietType[];
+  customDiets: DietGuidance[];
   dietGoal: DietGoal;
   calorieTarget: number | null;
   assumeStaples: boolean;
@@ -147,6 +149,7 @@ export function createDefaultState(): MobileState {
     profile: {
       name: '',
       dietTypes: ['omnivore'],
+      customDiets: [],
       dietGoal: 'eat_healthier',
       calorieTarget: null,
       assumeStaples: true,
@@ -166,6 +169,22 @@ export function newId(): string {
     return crypto.randomUUID();
   }
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizeCustomDiets(value: unknown): DietGuidance[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const diets: DietGuidance[] = [];
+  for (const item of value) {
+    const parsed = DietGuidanceSchema.safeParse(item);
+    if (!parsed.success) continue;
+    const key = parsed.data.slug || parsed.data.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    diets.push(parsed.data);
+    if (diets.length >= 12) break;
+  }
+  return diets;
 }
 
 type StoredState = Omit<Partial<MobileState>, 'version'> & { version?: number };
@@ -190,6 +209,7 @@ function hydrateState(parsed: StoredState): MobileState {
     STRICTNESS_LEVELS.includes(generator.strictness as Strictness)
       ? (generator.strictness as Strictness)
       : base.generator.strictness;
+  const parsedProfile = (parsed.profile ?? {}) as Partial<MobileProfile>;
 
   return {
     ...base,
@@ -205,7 +225,15 @@ function hydrateState(parsed: StoredState): MobileState {
       servings: clampInt(generator.servings, 1, 8, base.generator.servings),
       strictness,
     },
-    profile: { ...base.profile, ...(parsed.profile ?? {}) },
+    profile: {
+      ...base.profile,
+      ...parsedProfile,
+      dietTypes:
+        Array.isArray(parsedProfile.dietTypes) && parsedProfile.dietTypes.length > 0
+          ? parsedProfile.dietTypes
+          : base.profile.dietTypes,
+      customDiets: normalizeCustomDiets(parsedProfile.customDiets),
+    },
     pantry: Array.isArray(parsed.pantry) ? parsed.pantry : base.pantry,
     taste: Array.isArray(parsed.taste) ? parsed.taste : [],
     generated: Array.isArray(parsed.generated) ? parsed.generated : [],
@@ -301,6 +329,10 @@ export function mergeStates(local: MobileState, remote: MobileState): MobileStat
     };
   }
 
+  const mergedCustomDiets = new Map<string, DietGuidance>();
+  for (const diet of remote.profile.customDiets) mergedCustomDiets.set(diet.slug, diet);
+  for (const diet of local.profile.customDiets) mergedCustomDiets.set(diet.slug, diet);
+
   return {
     ...local,
     onboarded: local.onboarded || remote.onboarded,
@@ -310,6 +342,7 @@ export function mergeStates(local: MobileState, remote: MobileState): MobileStat
       name: local.profile.name.trim() || remote.profile.name,
       dietTypes:
         local.profile.dietTypes.length > 0 ? local.profile.dietTypes : remote.profile.dietTypes,
+      customDiets: [...mergedCustomDiets.values()].slice(-12),
       calorieTarget: local.profile.calorieTarget ?? remote.profile.calorieTarget,
     },
     pantry: mergePantry(local.pantry, remote.pantry),

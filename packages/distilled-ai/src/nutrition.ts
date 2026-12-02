@@ -241,6 +241,14 @@ export function dietLabel(diet: DietType): string {
     gluten_free: 'gluten-free',
     dairy_free: 'dairy-free',
     paleo: 'paleo',
+    mediterranean: 'mediterranean',
+    dash: 'DASH',
+    flexitarian: 'flexitarian',
+    whole30: 'Whole30',
+    low_fodmap: 'low-FODMAP',
+    anti_inflammatory: 'anti-inflammatory',
+    heart_healthy: 'heart-healthy',
+    diabetic_friendly: 'diabetic-friendly',
   };
   return labels[diet] ?? diet;
 }

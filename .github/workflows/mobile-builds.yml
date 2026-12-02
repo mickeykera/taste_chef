@@ -78,6 +78,9 @@ jobs:
           # When unset, the app builds in local-only mode and says so in Profile.
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # Optional: enables online custom-diet research. Offline resolution
+          # and all recipe generation work without it.
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
 
       - name: Verify the new UI is in the bundle
         run: |
@@ -161,6 +164,9 @@ jobs:
           # When unset, the app builds in local-only mode and says so in Profile.
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # Optional: enables online custom-diet research. Offline resolution
+          # and all recipe generation work without it.
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
 
       - name: Verify the new UI is in the bundle
         run: |

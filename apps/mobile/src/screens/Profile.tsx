@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import type { DietGoal, DietType } from '@tastechef/shared';
+import type { DietGoal } from '@tastechef/shared';
 import { useAccount } from '../account';
 import { useStore, type ThemePreference } from '../state';
+import { DietPicker } from '../components/DietPicker';
 import { Button, Chip, Field, Section, Switch } from '../components/ui';
 import {
   AlertIcon,
@@ -14,21 +15,6 @@ import {
   SlidersIcon,
   SunIcon,
 } from '../icons';
-
-const DIETS: Array<{ id: DietType; label: string }> = [
-  { id: 'omnivore', label: 'Omnivore' },
-  { id: 'vegetarian', label: 'Vegetarian' },
-  { id: 'vegan', label: 'Vegan' },
-  { id: 'pescatarian', label: 'Pescatarian' },
-  { id: 'high_protein', label: 'High protein' },
-  { id: 'low_carb', label: 'Low carb' },
-  { id: 'keto', label: 'Keto' },
-  { id: 'gluten_free', label: 'Gluten free' },
-  { id: 'dairy_free', label: 'Dairy free' },
-  { id: 'paleo', label: 'Paleo' },
-  { id: 'halal', label: 'Halal' },
-  { id: 'kosher', label: 'Kosher' },
-];
 
 const GOALS: Array<{ id: DietGoal; label: string }> = [
   { id: 'eat_healthier', label: 'Eat healthier' },
@@ -66,18 +52,6 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
     .map((part) => part[0]?.toUpperCase())
     .slice(0, 2)
     .join('');
-
-  const toggleDiet = (diet: DietType) => {
-    if (diet === 'omnivore') {
-      updateProfile({ dietTypes: ['omnivore'] });
-      return;
-    }
-    const current = profile.dietTypes.filter((item) => item !== 'omnivore');
-    const next = current.includes(diet)
-      ? current.filter((item) => item !== diet)
-      : [...current, diet];
-    updateProfile({ dietTypes: next.length > 0 ? next : ['omnivore'] });
-  };
 
   const syncStatus: string =
     status === 'synced'
@@ -158,18 +132,12 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
 
       <Section title="Diet">
         <div className="card form-card">
-          <div className="chip-grid">
-            {DIETS.map((diet) => (
-              <Chip
-                key={diet.id}
-                active={profile.dietTypes.includes(diet.id)}
-                onClick={() => toggleDiet(diet.id)}
-              >
-                {profile.dietTypes.includes(diet.id) && <CheckIcon size={14} />}
-                {diet.label}
-              </Chip>
-            ))}
-          </div>
+          <DietPicker
+            dietTypes={profile.dietTypes}
+            customDiets={profile.customDiets}
+            onChange={(next) => updateProfile({ dietTypes: next })}
+            onCustomDietsChange={(next) => updateProfile({ customDiets: next })}
+          />
           <p className="muted-small">
             Diet rules are applied at generation time and the final recipe is re-checked.
           </p>

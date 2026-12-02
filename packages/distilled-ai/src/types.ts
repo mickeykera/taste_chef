@@ -1,5 +1,6 @@
 import type {
   DietGoal,
+  DietGuidance,
   DietType,
   MealSlot,
   Nutrition,
@@ -30,6 +31,7 @@ export interface TasteRule {
 
 export interface ProfileContext {
   dietTypes?: DietType[];
+  customDiets?: DietGuidance[];
   dietGoal?: DietGoal;
   calorieTarget?: number | null;
   macroTargets?: {
