@@ -3,6 +3,8 @@ import type { DietGoal } from '@tastechef/shared';
 import { useAccount } from '../account';
 import { useStore, type ThemePreference } from '../state';
 import { DietPicker } from '../components/DietPicker';
+import { isLocalAiSupported } from '../localChef/client';
+import { LOCAL_AI_MODELS } from '../localChef/types';
 import { Button, Chip, Field, Section, Switch } from '../components/ui';
 import {
   AlertIcon,
@@ -13,6 +15,7 @@ import {
   MoonIcon,
   ProfileIcon,
   SlidersIcon,
+  SparkIcon,
   SunIcon,
 } from '../icons';
 
@@ -30,7 +33,7 @@ const THEMES: Array<{ id: ThemePreference; label: string; icon: typeof SunIcon }
 ];
 
 export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
-  const { state, updateProfile, setAppearance, reset } = useStore();
+  const { state, updateProfile, setAppearance, setLocalAi, reset } = useStore();
   const {
     configured,
     email,
@@ -155,6 +158,55 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
               {goal.label}
             </Chip>
           ))}
+        </div>
+      </Section>
+
+      <Section title="On-device AI">
+        <div className="card form-card">
+          <p className="muted-small">
+            The 1,000+ recipe library always works offline. The built-in model rewrites the method
+            for your top recipe, using the ingredients the chef already chose for your pantry, diet
+            and mood. Nothing leaves the phone and no account is needed.
+          </p>
+          <div className="ai-model-list" role="group" aria-label="On-device AI model">
+            {LOCAL_AI_MODELS.map((model) => (
+              <button
+                key={model.id}
+                type="button"
+                className={`ai-model ${state.localAi === model.id ? 'is-active' : ''}`}
+                aria-pressed={state.localAi === model.id}
+                onClick={() => setLocalAi(model.id)}
+              >
+                <span className="ai-model-head">
+                  <strong>{model.label}</strong>
+                  <span className="ai-model-size">{model.size}</span>
+                </span>
+                <span className="ai-model-desc">{model.description}</span>
+                {state.localAi === model.id && (
+                  <span className="ai-model-check">
+                    <CheckIcon size={14} />
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {!isLocalAiSupported() && (
+            <p className="ai-warning">
+              <AlertIcon size={15} /> This browser cannot run WebAssembly workers, so the local
+              model is unavailable. The recipe library still works.
+            </p>
+          )}
+          {state.localAi === 'smollm-360m' && (
+            <p className="muted-small">
+              The 360M AI chef downloads once on first use (about 390 MB) and is then kept on this
+              device. It writes a full extra recipe, but can take several minutes on a phone — keep
+              the app open and use Wi-Fi for the first run. The library menu is ready immediately.
+            </p>
+          )}
+          <p className="muted-small">
+            <SparkIcon size={14} /> SmolLM2 by Hugging Face, Apache-2.0. The built-in model ships
+            with the app; the larger model is optional.
+          </p>
         </div>
       </Section>
 

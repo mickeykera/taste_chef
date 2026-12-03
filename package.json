@@ -11,9 +11,16 @@
     "build:mobile": "pnpm --filter @tastechef/mobile build",
     "android:sync": "pnpm --filter @tastechef/mobile cap:sync",
     "apk": "pnpm --filter @tastechef/mobile android:apk",
-    "ios:ipa": "pnpm --filter @tastechef/mobile ios:ipa"
+    "ios:ipa": "pnpm --filter @tastechef/mobile ios:ipa",
+    "model:fetch": "node scripts/fetch-local-model.mjs",
+    "model:check": "node scripts/fetch-local-model.mjs --check"
   },
   "devDependencies": {
     "typescript": "^5.5.4"
+  },
+  "pnpm": {
+    "neverBuiltDependencies": [
+      "onnxruntime-node"
+    ]
   }
 }

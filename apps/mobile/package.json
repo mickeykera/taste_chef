@@ -12,7 +12,10 @@
     "cap:open": "cap open android",
     "android:apk": "pnpm build && cap sync android && cd android && ./gradlew assembleDebug",
     "cap:sync:ios": "cap sync ios",
-    "ios:ipa": "pnpm build && cap sync ios && bash ../../scripts/build-ios-ipa.sh"
+    "ios:ipa": "pnpm build && cap sync ios && bash ../../scripts/build-ios-ipa.sh",
+    "model:fetch": "node ../../scripts/fetch-local-model.mjs",
+    "model:check": "node ../../scripts/fetch-local-model.mjs --check",
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.10",
@@ -25,7 +28,8 @@
     "@tastechef/shared": "workspace:*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "@huggingface/transformers": "^3.8.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.10",
@@ -33,6 +37,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.5.4",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "vitest": "^2.1.9"
   }
 }

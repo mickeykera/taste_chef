@@ -9,6 +9,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'package.json'
       - 'pnpm-workspace.yaml'
+      - 'scripts/fetch-local-model.mjs'
       - '.github/workflows/mobile-builds.yml'
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'package.json'
       - 'pnpm-workspace.yaml'
+      - 'scripts/fetch-local-model.mjs'
       - '.github/workflows/mobile-builds.yml'
   workflow_dispatch:
   release:
@@ -67,6 +69,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache bundled on-device model
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/public/models
+          key: ${{ runner.os }}-tastechef-model-${{ hashFiles('scripts/fetch-local-model.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-tastechef-model-
+
+      - name: Fetch bundled on-device model
+        run: pnpm --filter @tastechef/mobile model:fetch
+
       - name: Type-check
         run: pnpm --filter @tastechef/mobile typecheck
 
@@ -94,6 +107,8 @@ jobs:
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1
           fi
+          test -f apps/mobile/dist/models/smollm2-135m/onnx/model_quantized.onnx
+          test -f apps/mobile/dist/models/smollm2-135m/tokenizer.json
 
       - name: Sync Capacitor
         run: pnpm --filter @tastechef/mobile exec cap sync android
@@ -142,6 +157,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache bundled on-device model
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/public/models
+          key: ${{ runner.os }}-tastechef-model-${{ hashFiles('scripts/fetch-local-model.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-tastechef-model-
+
+      - name: Fetch bundled on-device model
+        run: pnpm --filter @tastechef/mobile model:fetch
+
       - name: Ensure CocoaPods
         run: command -v pod >/dev/null || gem install cocoapods --no-document
 
@@ -180,6 +206,8 @@ jobs:
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1
           fi
+          test -f apps/mobile/dist/models/smollm2-135m/onnx/model_quantized.onnx
+          test -f apps/mobile/dist/models/smollm2-135m/tokenizer.json
 
       - name: Sync Capacitor and install pods
         run: pnpm --filter @tastechef/mobile exec cap sync ios

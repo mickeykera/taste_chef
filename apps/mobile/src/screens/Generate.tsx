@@ -3,6 +3,9 @@ import type { MealSlot } from '@tastechef/shared';
 import type { GenerateMeta, RecipeContext, Strictness } from '@tastechef/distilled-ai';
 import { generateRecipes } from '@tastechef/distilled-ai';
 import { newId, useStore, type RecipeRecord } from '../state';
+import { generateLocalMethod, generateLocalRecipe } from '../localChef';
+import { cancelLocalAi, isLocalAiSupported } from '../localChef/client';
+import type { LocalAiProgress } from '../localChef/types';
 import type { Screen } from '../components/BottomNav';
 import { Button, Chip, Section, Stepper } from '../components/ui';
 import {
@@ -68,7 +71,13 @@ export function GenerateScreen({
   const [strictness, setStrictness] = useState<Strictness>(state.generator.strictness);
   const [meta, setMeta] = useState<GenerateMeta | null>(null);
   const [busy, setBusy] = useState(false);
+  const [aiProgress, setAiProgress] = useState<LocalAiProgress | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiChars, setAiChars] = useState(0);
+  const [aiOpen, setAiOpen] = useState(false);
   const timer = useRef<number | null>(null);
+  const aiRun = useRef(0);
+  const aiAbort = useRef<AbortController | null>(null);
 
   const chooseSlot = (slot: MealSlot) => {
     setMealSlot(slot);
@@ -93,6 +102,9 @@ export function GenerateScreen({
   useEffect(() => {
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
+      aiRun.current += 1;
+      aiAbort.current?.abort();
+      cancelLocalAi();
     };
   }, []);
 
@@ -141,6 +153,14 @@ export function GenerateScreen({
   );
 
   const generate = () => {
+    const runId = aiRun.current + 1;
+    aiRun.current = runId;
+    aiAbort.current?.abort();
+    aiAbort.current = null;
+    setAiOpen(false);
+    setAiError(null);
+    setAiProgress(null);
+    setAiChars(0);
     setBusy(true);
     updateGenerator({ mood });
     if (timer.current) window.clearTimeout(timer.current);
@@ -154,6 +174,80 @@ export function GenerateScreen({
       setGenerated(records);
       setMeta(result.meta);
       setBusy(false);
+
+      const model = state.localAi;
+      const base = result.recipes[0];
+      if (model === 'off' || !isLocalAiSupported() || !base) return;
+
+      const controller = new AbortController();
+      aiAbort.current = controller;
+      const common = {
+        signal: controller.signal,
+        onProgress: (progress: LocalAiProgress) => {
+          if (aiRun.current !== runId) return;
+          setAiOpen(true);
+          setAiProgress(progress);
+        },
+        onToken: (token: string) => {
+          if (aiRun.current !== runId) return;
+          setAiChars((count) => count + token.length);
+        },
+      };
+
+      const work: Promise<{ recipe: typeof base; kind: 'method' | 'recipe' }> =
+        model === 'smollm-135m'
+          ? generateLocalMethod(base, context, { model, ...common }).then(({ recipe }) => ({
+              recipe,
+              kind: 'method' as const,
+            }))
+          : generateLocalRecipe(context, { model, base, ...common }).then(({ recipe }) => ({
+              recipe,
+              kind: 'recipe' as const,
+            }));
+
+      void work
+        .then(({ recipe, kind }) => {
+          if (aiRun.current !== runId) return;
+          if (kind === 'method') {
+            const draft: RecipeRecord = {
+              id: newId(),
+              recipe,
+              generatedAt: new Date().toISOString(),
+            };
+            setGenerated([records[0]!, draft, ...records.slice(1)]);
+          } else {
+            const record: RecipeRecord = {
+              id: newId(),
+              recipe,
+              generatedAt: new Date().toISOString(),
+            };
+            setGenerated([record, ...records.filter((item) => item.recipe.title !== recipe.title)]);
+          }
+          setMeta((current) =>
+            current
+              ? {
+                  ...current,
+                  notes: [
+                    kind === 'method'
+                      ? `The on-device AI wrote a fresh method for “${recipe.title}”.`
+                      : `The on-device AI wrote “${recipe.title}” from your kitchen.`,
+                    ...current.notes,
+                  ],
+                }
+              : current,
+          );
+          setAiProgress(null);
+          setAiOpen(false);
+        })
+        .catch((error: unknown) => {
+          if ((error as Error)?.name === 'AbortError' || aiRun.current !== runId) return;
+          setAiProgress(null);
+          setAiOpen(false);
+          setAiError((error as Error)?.message ?? 'The local model could not finish.');
+        })
+        .finally(() => {
+          if (aiRun.current === runId) aiAbort.current = null;
+        });
     }, 380);
   };
 
@@ -275,6 +369,42 @@ export function GenerateScreen({
         </div>
       )}
 
+      {!busy && (aiOpen || aiError) && (
+        <div className={`ai-status ${aiError ? 'is-error' : ''}`} aria-live="polite">
+          <div className="ai-status-head">
+            <span className="ai-status-icon"><SparkIcon size={18} /></span>
+            <div>
+              <strong>
+                {aiError
+                  ? 'The local AI could not finish'
+                  : (aiProgress?.message ?? 'Preparing the local AI…')}
+              </strong>
+              <p>
+                {aiError
+                  ? `${aiError} Your library recipes are ready below.`
+                  : aiProgress?.stage === 'writing'
+                    ? `${
+                        state.localAi === 'smollm-135m'
+                          ? 'Writing a fresh method on this device'
+                          : 'Writing a whole recipe on this device'
+                      }${aiChars > 0 ? ` · ${aiChars} characters` : ''}. The menu below is already usable.`
+                    : 'The menu below is already usable while the model loads.'}
+              </p>
+            </div>
+          </div>
+          {!aiError && aiProgress?.percent !== null && aiProgress?.percent !== undefined && (
+            <div className="ai-progress" aria-label={`Model progress ${aiProgress.percent}%`}>
+              <span style={{ width: `${aiProgress.percent}%` }} />
+            </div>
+          )}
+          {aiError && (
+            <button type="button" className="inline-link" onClick={generate}>
+              Try the local AI again
+            </button>
+          )}
+        </div>
+      )}
+
       {!busy && state.generated.length > 0 && (
         <Section
           title="Your shortlist"
@@ -308,6 +438,11 @@ export function GenerateScreen({
                     <span className="recipe-cuisine">
                       {recipe.cuisine} · {recipe.meal_slot}
                     </span>
+                    {recipe.engine === 'local-llm-v1' && (
+                      <span className="ai-badge">
+                        {recipe.ai_kind === 'method' ? 'AI method' : 'On-device AI'}
+                      </span>
+                    )}
                   </div>
                   <h3 className="display recipe-title">{recipe.title}</h3>
                   <p className="recipe-why">{shortWhy(recipe.why_it_fits)}</p>

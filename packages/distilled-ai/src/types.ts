@@ -70,7 +70,9 @@ export interface DistilledRecipe {
   cuisine: string;
   mood_tags: string[];
   allergen_validated: boolean;
-  engine: 'distilled-chef-v1';
+  engine: 'distilled-chef-v1' | 'local-llm-v1';
+  /** Set when the local model wrote part of the recipe. */
+  ai_kind?: 'method' | 'recipe';
 }
 
 export interface GenerateOptions {
@@ -82,7 +84,7 @@ export interface GenerateOptions {
 }
 
 export interface GenerateMeta {
-  engine: 'distilled-chef-v1';
+  engine: 'distilled-chef-v1' | 'local-llm-v1';
   generatedAt: string;
   relaxed: boolean;
   notes: string[];

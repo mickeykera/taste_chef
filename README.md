@@ -134,7 +134,16 @@ pnpm dev:mobile
 
 # Production web build
 pnpm build:mobile
+
+# Download the bundled on-device model once (see below)
+pnpm --filter @tastechef/mobile model:fetch
 ```
+
+The bundled model is intentionally not committed to git. `model:fetch` downloads
+the quantised SmolLM2-135M files (about 137 MB) into
+`apps/mobile/public/models/smollm2-135m/`; Vite copies them into the web build,
+and Capacitor packages them in the APK/IPA. Run `model:check` to verify a local
+copy without downloading again. CI caches this directory between builds.
 
 The mobile app is a self-contained Vite + React app. It reads and writes
 `localStorage` (versioned key `tastechef.mobile.v1`, with a
@@ -203,6 +212,27 @@ The web app keeps the same presets and a custom-diet lookup on the profile page.
 The API exposes the catalogue at `GET /api/v1/diets` and research at
 `POST /api/v1/diets/research`. Both are public and rate-limited; recipe
 generation remains authenticated.
+
+**On-device AI (optional):**
+
+The 1,000+ recipe library is always the source of truth and works with no model,
+no account and no network. Under **You → On-device AI** you can also turn on a
+small Hugging Face model that runs in a Web Worker using Transformers.js and
+ONNX Runtime Web:
+
+- **SmolLM2 135M · AI method** ships inside the app. It rewrites the method for
+  the top library recipe while the library keeps ownership of ingredients,
+  nutrition, time and diet/allergen guarantees. If the model writes an ingredient
+  that is not in the recipe, breaks a diet or allergen rule, exceeds the time
+  limit, or produces a vague method, the draft is rejected and the normal
+  library recipe is kept.
+- **SmolLM2 360M · AI chef** is an optional ~390 MB download that writes a whole
+  extra recipe. It is more capable but can take several minutes on a phone,
+  because the WebView runs WebAssembly on a single thread. The library menu is
+  shown immediately while it works.
+
+The model runs entirely on the device: no API key, no server LLM and no recipe
+text leaving the phone. The web and API paths are unchanged.
 
 ---
 
@@ -394,8 +424,11 @@ Both providers implement a simple interface in `packages/shared/src/types/index.
 anywhere JavaScript runs — including inside the Android WebView with no network.
 It is not a wrapper around an LLM; it is a curated system:
 
-1. **Recipe corpus** — ~50 hand-written templates across cuisines, meal slots
-   and techniques, each with ingredients, steps, texture notes and substitutions.
+1. **Recipe corpus** — 1,000+ complete recipes built from curated blueprints and
+   deterministic variants across cuisines, meal slots and techniques. Every
+   template has ingredients, steps, texture notes and substitutions, and the
+   library tests assert unique ids and titles.
+
 2. **Ingredient knowledge** — ~90 ingredients with aliases, categories, animal
    products, allergens, per-100g nutrition, unit weights, textures and substitutes.
 3. **Constraint solver** — filters by diet, hard allergens, meal slot, time and
@@ -437,9 +470,11 @@ or the LLM call fails, so the web app still works without external services.
   after a short debounce; failures keep the local copy and retry on the next
   change or **Sync now**.
 - **Data:** recipe templates, ingredient knowledge and the taste model are
-  bundled at build time.
+  bundled at build time. The optional SmolLM2-135M model is also bundled (fetched
+  by `pnpm --filter @tastechef/mobile model:fetch`) and runs in a Web Worker.
 - **Safety:** diet and allergen rules are enforced in code before a recipe is
-  rendered, using the same `@tastechef/shared` validator as the API.
+  rendered, using the same `@tastechef/shared` validator as the API. Local model
+  output is validated by the same rules before it can replace a library recipe.
 - **Design:** TasteChef design system, Host Grotesk bundled locally, safe-area
   aware, reduced-motion support, 16px inputs (no zoom).
 

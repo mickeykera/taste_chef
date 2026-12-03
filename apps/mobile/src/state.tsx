@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { DietGoal, DietType, GroceryItem, MealSlot, DietGuidance } from '@tastechef/shared';
 import { DietGuidanceSchema } from '@tastechef/shared';
+import type { LocalAiModelId } from './localChef/types';
 import type {
   DistilledRecipe,
   Strictness,
@@ -88,6 +89,7 @@ export interface MobileState {
   version: 2;
   onboarded: boolean;
   appearance: ThemePreference;
+  localAi: LocalAiModelId;
   lastScreen: MobileScreen;
   generator: GeneratorPreferences;
   profile: MobileProfile;
@@ -101,6 +103,7 @@ export interface MobileState {
 }
 
 const SCREENS: MobileScreen[] = ['generate', 'pantry', 'taste', 'saved', 'profile'];
+const LOCAL_AI_MODELS: LocalAiModelId[] = ['off', 'smollm-135m', 'smollm-360m'];
 const MEAL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 const STRICTNESS_LEVELS: Strictness[] = [
   'pantry_only',
@@ -138,6 +141,7 @@ export function createDefaultState(): MobileState {
     version: 2,
     onboarded: false,
     appearance: 'light',
+    localAi: 'smollm-135m',
     lastScreen: 'generate',
     generator: {
       mealSlot: defaultMealSlot(),
@@ -210,6 +214,9 @@ function hydrateState(parsed: StoredState): MobileState {
       ? (generator.strictness as Strictness)
       : base.generator.strictness;
   const parsedProfile = (parsed.profile ?? {}) as Partial<MobileProfile>;
+  const localAi: LocalAiModelId = LOCAL_AI_MODELS.includes(parsed.localAi as LocalAiModelId)
+    ? (parsed.localAi as LocalAiModelId)
+    : base.localAi;
 
   return {
     ...base,
@@ -217,6 +224,7 @@ function hydrateState(parsed: StoredState): MobileState {
     version: 2,
     onboarded: Boolean(parsed.onboarded),
     appearance,
+    localAi,
     lastScreen,
     generator: {
       mealSlot,
@@ -356,6 +364,7 @@ export function mergeStates(local: MobileState, remote: MobileState): MobileStat
         : remote.tasteModel,
     grocery: mergeGrocery(local.grocery, remote.grocery),
     appearance: local.appearance,
+    localAi: local.localAi,
     lastScreen: local.lastScreen,
     generator: local.generator,
   };
@@ -367,6 +376,7 @@ interface Store {
   updateProfile: (patch: Partial<MobileProfile>) => void;
   updateGenerator: (patch: Partial<GeneratorPreferences>) => void;
   setAppearance: (appearance: ThemePreference) => void;
+  setLocalAi: (model: LocalAiModelId) => void;
   setLastScreen: (screen: MobileScreen) => void;
   completeOnboarding: () => void;
   addPantry: (input: Omit<MobilePantryItem, 'id'>) => void;
@@ -456,6 +466,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setAppearance = useCallback((appearance: ThemePreference) => {
     setState((current) => ({ ...current, appearance }));
+  }, []);
+
+  const setLocalAi = useCallback((localAi: LocalAiModelId) => {
+    setState((current) => (current.localAi === localAi ? current : { ...current, localAi }));
   }, []);
 
   const setLastScreen = useCallback((lastScreen: MobileScreen) => {
@@ -609,8 +623,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-    // Appearance is a device preference, not user content, so keep it.
-    setState((current) => ({ ...createDefaultState(), appearance: current.appearance }));
+    // Appearance and the model choice are device preferences, not user content.
+    setState((current) => ({
+      ...createDefaultState(),
+      appearance: current.appearance,
+      localAi: current.localAi,
+    }));
   }, []);
 
   const value = useMemo<Store>(
@@ -620,6 +638,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateProfile,
       updateGenerator,
       setAppearance,
+      setLocalAi,
       setLastScreen,
       completeOnboarding,
       addPantry,
@@ -642,6 +661,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateProfile,
       updateGenerator,
       setAppearance,
+      setLocalAi,
       setLastScreen,
       completeOnboarding,
       addPantry,

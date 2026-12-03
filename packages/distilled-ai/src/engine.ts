@@ -224,7 +224,7 @@ function ingredientFacts(info: IngredientInfo) {
   };
 }
 
-function ingredientAllowed(
+export function ingredientAllowed(
   info: IngredientInfo,
   dietTypes: DietType[],
   customDiets: DietGuidance[] = [],
@@ -403,6 +403,7 @@ function findReplacement(
   dislikes: TasteRule[],
   pantry: PantryIndex,
   customDiets: DietGuidance[] = [],
+  usedNames: string[] = [],
 ): { name: string; reason: string } | null {
   const normalized = normalizeName(name);
   const specific = SPECIFIC_SWAPS[normalized] ?? [];
@@ -410,7 +411,11 @@ function findReplacement(
     ...specific,
     ...info.substitutes,
     ...categoryFallbacks(info.category),
-  ]).filter((candidate) => !sameIngredient(candidate, name));
+  ]).filter(
+    (candidate) =>
+      !sameIngredient(candidate, name) &&
+      !usedNames.some((used) => sameIngredient(used, candidate)),
+  );
 
   const allowed = candidates.filter((candidate) => {
     const candidateInfo = getIngredientInfo(candidate);
@@ -619,7 +624,20 @@ function adaptTemplate(
     const dislike = findDislike(name, dislikes);
 
     if (dietBlocked || allergenBlocked) {
-      const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
+      // An optional garnish that breaks the diet is simply left out. Trying to
+      // replace it can duplicate an ingredient that is already in the recipe.
+      if (optional) continue;
+
+      const replacement = findReplacement(
+        name,
+        info,
+        dietTypes,
+        hardConstraints,
+        dislikes,
+        pantry,
+        customDiets,
+        ingredients.map((ingredient) => ingredient.name),
+      );
       if (replacement) {
         substitutions.push({
           original: name,
@@ -628,8 +646,6 @@ function adaptTemplate(
         });
         name = replacement.name;
         info = getIngredientInfo(name);
-      } else if (optional) {
-        continue;
       } else {
         return null;
       }
@@ -650,7 +666,16 @@ function adaptTemplate(
             tradeoff: `Avoids the ${adaptation.textureWord} texture you dislike.`,
           });
         } else {
-          const replacement = findReplacement(name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
+          const replacement = findReplacement(
+        name,
+        info,
+        dietTypes,
+        hardConstraints,
+        dislikes,
+        pantry,
+        customDiets,
+        ingredients.map((ingredient) => ingredient.name),
+      );
           if (replacement) {
             substitutions.push({
               original: name,
@@ -853,9 +878,81 @@ function selectWithDiversity(candidates: Candidate[], count: number, random: () 
   return selected;
 }
 
+const TITLE_QUALIFIERS = new Set([
+  'ground',
+  'crispy',
+  'white',
+  'brown',
+  'canned',
+  'greek',
+  'coconut',
+  'boneless',
+  'skinless',
+  'fresh',
+  'frozen',
+  'dried',
+  'raw',
+  'whole',
+  'large',
+  'small',
+  'medium',
+  'breast',
+  'thigh',
+  'strips',
+  'fillet',
+  'fillets',
+  'block',
+]);
+
+function shortTitleName(name: string): string {
+  const words = normalizeName(name)
+    .split(' ')
+    .filter((word) => word && !TITLE_QUALIFIERS.has(word));
+  return titleCase((words.length > 0 ? words : normalizeName(name).split(' ')).join(' '));
+}
+
+function singularTitleName(name: string): string {
+  if (/ies$/i.test(name)) return name.replace(/ies$/i, 'y');
+  if (/oes$/i.test(name)) return name.replace(/es$/i, '');
+  if (/s$/i.test(name) && !/ss$/i.test(name)) return name.slice(0, -1);
+  return name;
+}
+
+/**
+ * Library titles name the original protein, vegetable and base. When the diet
+ * engine swaps one of those, the title has to move with it or a vegan bowl
+ * ends up called "Chicken".
+ */
+function adaptTitle(templateTitle: string, ingredients: AdaptedIngredient[]): string {
+  const replacements = new Map<string, string>();
+
+  for (const ingredient of ingredients) {
+    if (!ingredient.originalName || sameIngredient(ingredient.originalName, ingredient.name)) continue;
+
+    const original = shortTitleName(ingredient.originalName);
+    const replacement = shortTitleName(ingredient.name);
+    if (!original || !replacement) continue;
+
+    replacements.set(original, replacement);
+    const singular = singularTitleName(original);
+    if (singular !== original) replacements.set(singular, replacement);
+  }
+
+  if (replacements.size === 0) return templateTitle;
+
+  let title = templateTitle;
+  for (const [original, replacement] of [...replacements.entries()].sort(
+    (a, b) => b[0].length - a[0].length,
+  )) {
+    const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    title = title.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), replacement);
+  }
+  return title;
+}
+
 function candidateToRecipe(candidate: Candidate, context: RecipeContext): DistilledRecipe {
   return {
-    title: candidate.template.title,
+    title: adaptTitle(candidate.template.title, candidate.ingredients),
     why_it_fits: candidate.why,
     ingredients: candidate.ingredients.map((ingredient) => ({
       name: ingredient.name,
@@ -968,7 +1065,16 @@ function synthesizeRecipe(
   for (const raw of rawIngredients) {
     const info = getIngredientInfo(raw.name);
     if (!ingredientAllowed(info, dietTypes, customDiets) || !checkAllergens([raw.name], hardConstraints).safe) {
-      const replacement = findReplacement(raw.name, info, dietTypes, hardConstraints, dislikes, pantry, customDiets);
+      const replacement = findReplacement(
+        raw.name,
+        info,
+        dietTypes,
+        hardConstraints,
+        dislikes,
+        pantry,
+        customDiets,
+        ingredients.map((ingredient) => ingredient.name),
+      );
       if (replacement) {
         substitutions.push({
           original: raw.name,

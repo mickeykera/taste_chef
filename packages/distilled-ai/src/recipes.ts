@@ -1,11 +1,16 @@
+import { LIBRARY_TEMPLATES } from './library.js';
 import type { RecipeTemplate } from './types.js';
 
 /**
  * The distilled recipe corpus. Each template is a compact "pattern" the chef
  * adapts to the user's pantry, diet, texture rules and mood. Quantities are
  * for `baseServings` people and are scaled at generation time.
+ *
+ * The hand-written dishes below are the signature corpus. They are followed by
+ * the deterministic library expansion (see `library.ts`), which turns
+ * constrained blueprints into 1,300+ complete recipes.
  */
-export const RECIPE_TEMPLATES: RecipeTemplate[] = [
+const CURATED_RECIPE_TEMPLATES: RecipeTemplate[] = [
   // ── Breakfast ─────────────────────────────────────────────────────────────
   {
     id: 'crispy-spinach-scramble',
@@ -1432,6 +1437,11 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     techniques: ['mix', 'chill'],
     description: 'A make-ahead snack with oats, nuts and chocolate.',
   },
+];
+
+export const RECIPE_TEMPLATES: RecipeTemplate[] = [
+  ...CURATED_RECIPE_TEMPLATES,
+  ...LIBRARY_TEMPLATES,
 ];
 
 export const TEMPLATE_BY_ID = new Map(RECIPE_TEMPLATES.map((template) => [template.id, template]));
