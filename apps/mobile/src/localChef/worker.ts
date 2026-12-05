@@ -72,11 +72,39 @@ async function loadModel(model: ModelId, requestId: number): Promise<TextGenerat
   loadedModel = null;
 
   const config = MODELS[model];
-  env.useBrowserCache = true;
+  // The bundled model is served from the app itself, so caching it only keeps
+  // a second copy of the 131 MB file in the WebView's storage. The optional
+  // remote model still uses the cache so it is only downloaded once.
+  env.useBrowserCache = config.remote;
   env.allowLocalModels = !config.remote;
   env.allowRemoteModels = config.remote;
   env.remoteHost = 'https://huggingface.co/';
   env.localModelPath = new URL('models/', globalThis.location.origin + '/').href;
+
+  // A single WASM thread avoids the thread-pool startup path that some older
+  // Android WebViews handle badly. It is slower, but newer WebViews still run
+  // the same model and the app keeps working while it loads.
+  const onnx = env.backends.onnx as {
+    wasm?: {
+      numThreads?: number;
+      proxy?: boolean;
+      wasmPaths?: { wasm?: string; mjs?: string } | string;
+    };
+  };
+  if (onnx.wasm) {
+    onnx.wasm.numThreads = 1;
+    onnx.wasm.proxy = false;
+
+    // Vite emits the plain (non-JSEP) runtime beside the worker chunk. Point
+    // ONNX Runtime there so a packaged build never reaches for the CDN.
+    // `self.location` (not import.meta.url) keeps Vite from treating the
+    // directory as an asset and emitting the worker's source module.
+    const runtimeBase = import.meta.env.DEV ? '/ort/' : new URL('.', self.location.href).href;
+    onnx.wasm.wasmPaths = {
+      wasm: `${runtimeBase}ort-wasm-simd-threaded.wasm`,
+      mjs: `${runtimeBase}ort-wasm-simd-threaded.mjs`,
+    };
+  }
 
   post({
     type: 'progress',
@@ -91,6 +119,18 @@ async function loadModel(model: ModelId, requestId: number): Promise<TextGenerat
   const pipe = await pipeline('text-generation', config.repo, {
     device: 'wasm',
     dtype: config.dtype,
+    // Keep ONNX Runtime's peak as low as possible: the 135M model already
+    // needs ~1.7 GB in the renderer, and Huawei's 32-bit WebView aborts near
+    // 1.65 GB. These options trade a little speed for headroom; MainActivity
+    // also recovers the app if a renderer still hits that ceiling.
+    session_options: {
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+      executionMode: 'sequential',
+      graphOptimizationLevel: 'basic',
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+    },
     progress_callback: (info: {
       status?: string;
       file?: string;

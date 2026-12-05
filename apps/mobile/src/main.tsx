@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { AccountProvider } from './account';
+import { LocalChefProvider } from './localChef/LocalChefProvider';
 import { StoreProvider } from './state';
 import './styles.css';
 
@@ -12,7 +13,9 @@ createRoot(container).render(
   <StrictMode>
     <StoreProvider>
       <AccountProvider>
-        <App />
+        <LocalChefProvider>
+          <App />
+        </LocalChefProvider>
       </AccountProvider>
     </StoreProvider>
   </StrictMode>,

@@ -257,6 +257,18 @@ ONNX Runtime Web:
   because the WebView runs WebAssembly on a single thread. The library menu is
   shown immediately while it works.
 
+The run lives in an app-level provider (`LocalChefProvider`), not inside the
+Cook screen. Moving to Pantry, Taste, Saved or You therefore no longer cancels a
+load or a generation, and the progress card is still there on return.
+
+Running a 135M model in WebAssembly needs roughly 1.7–2 GB in the renderer.
+Some older Android WebViews cannot provide that: Huawei's 32-bit WebView (it
+reports `Chrome/99`) aborts a renderer at about 1.65 GB. The app treats this as
+a model failure, not an app failure. `MainActivity` handles
+`onRenderProcessGone`, recreates the WebView and shows a short message; the
+recipe library, saved recipes and account state are kept, and the menu is ready
+immediately. On capable browsers and phones the model runs normally.
+
 The model runs entirely on the device: no API key, no server LLM and no recipe
 text leaving the phone. The web and API paths are unchanged.
 

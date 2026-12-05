@@ -3,9 +3,7 @@ import type { MealSlot } from '@tastechef/shared';
 import type { GenerateMeta, RecipeContext, Strictness } from '@tastechef/distilled-ai';
 import { generateRecipes } from '@tastechef/distilled-ai';
 import { newId, useStore, type RecipeRecord } from '../state';
-import { generateLocalMethod, generateLocalRecipe } from '../localChef';
-import { cancelLocalAi, isLocalAiSupported } from '../localChef/client';
-import type { LocalAiProgress } from '../localChef/types';
+import { useLocalChef } from '../localChef/LocalChefProvider';
 import type { Screen } from '../components/BottomNav';
 import { Button, Chip, Section, Stepper } from '../components/ui';
 import {
@@ -64,6 +62,7 @@ export function GenerateScreen({
   onNavigate: (screen: Screen) => void;
 }) {
   const { state, setGenerated, updateGenerator } = useStore();
+  const localChef = useLocalChef();
   const [mealSlot, setMealSlot] = useState<MealSlot>(state.generator.mealSlot);
   const [mood, setMood] = useState(state.generator.mood);
   const [maxTime, setMaxTime] = useState(state.generator.maxTime);
@@ -71,13 +70,7 @@ export function GenerateScreen({
   const [strictness, setStrictness] = useState<Strictness>(state.generator.strictness);
   const [meta, setMeta] = useState<GenerateMeta | null>(null);
   const [busy, setBusy] = useState(false);
-  const [aiProgress, setAiProgress] = useState<LocalAiProgress | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiChars, setAiChars] = useState(0);
-  const [aiOpen, setAiOpen] = useState(false);
   const timer = useRef<number | null>(null);
-  const aiRun = useRef(0);
-  const aiAbort = useRef<AbortController | null>(null);
 
   const chooseSlot = (slot: MealSlot) => {
     setMealSlot(slot);
@@ -99,12 +92,12 @@ export function GenerateScreen({
     updateGenerator({ strictness: value });
   };
 
+  // Only the cosmetic "building your menu" timer belongs to this screen.
+  // The on-device model runs in LocalChefProvider, so navigating away no longer
+  // terminates a load that is already in progress.
   useEffect(() => {
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
-      aiRun.current += 1;
-      aiAbort.current?.abort();
-      cancelLocalAi();
     };
   }, []);
 
@@ -153,102 +146,32 @@ export function GenerateScreen({
   );
 
   const generate = () => {
-    const runId = aiRun.current + 1;
-    aiRun.current = runId;
-    aiAbort.current?.abort();
-    aiAbort.current = null;
-    setAiOpen(false);
-    setAiError(null);
-    setAiProgress(null);
-    setAiChars(0);
     setBusy(true);
     updateGenerator({ mood });
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      const result = generateRecipes(context, { count: 3, tasteModel: state.tasteModel });
-      const records: RecipeRecord[] = result.recipes.map((recipe) => ({
-        id: newId(),
-        recipe,
-        generatedAt: result.meta.generatedAt,
-      }));
-      setGenerated(records);
-      setMeta(result.meta);
-      setBusy(false);
 
-      const model = state.localAi;
-      const base = result.recipes[0];
-      if (model === 'off' || !isLocalAiSupported() || !base) return;
+    const result = generateRecipes(context, { count: 3, tasteModel: state.tasteModel });
+    const records: RecipeRecord[] = result.recipes.map((recipe) => ({
+      id: newId(),
+      recipe,
+      generatedAt: result.meta.generatedAt,
+    }));
+    setGenerated(records);
+    setMeta(result.meta);
 
-      const controller = new AbortController();
-      aiAbort.current = controller;
-      const common = {
-        signal: controller.signal,
-        onProgress: (progress: LocalAiProgress) => {
-          if (aiRun.current !== runId) return;
-          setAiOpen(true);
-          setAiProgress(progress);
-        },
-        onToken: (token: string) => {
-          if (aiRun.current !== runId) return;
-          setAiChars((count) => count + token.length);
-        },
-      };
+    // The delay only drives the "building your menu" animation; the library
+    // menu and the model run start immediately so navigating away cannot
+    // strand the request.
+    timer.current = window.setTimeout(() => setBusy(false), 380);
 
-      const work: Promise<{ recipe: typeof base; kind: 'method' | 'recipe' }> =
-        model === 'smollm-135m'
-          ? generateLocalMethod(base, context, { model, ...common }).then(({ recipe }) => ({
-              recipe,
-              kind: 'method' as const,
-            }))
-          : generateLocalRecipe(context, { model, base, ...common }).then(({ recipe }) => ({
-              recipe,
-              kind: 'recipe' as const,
-            }));
+    const model = state.localAi;
+    const base = result.recipes[0];
+    if (model === 'off' || !base) {
+      localChef.reset();
+      return;
+    }
 
-      void work
-        .then(({ recipe, kind }) => {
-          if (aiRun.current !== runId) return;
-          if (kind === 'method') {
-            const draft: RecipeRecord = {
-              id: newId(),
-              recipe,
-              generatedAt: new Date().toISOString(),
-            };
-            setGenerated([records[0]!, draft, ...records.slice(1)]);
-          } else {
-            const record: RecipeRecord = {
-              id: newId(),
-              recipe,
-              generatedAt: new Date().toISOString(),
-            };
-            setGenerated([record, ...records.filter((item) => item.recipe.title !== recipe.title)]);
-          }
-          setMeta((current) =>
-            current
-              ? {
-                  ...current,
-                  notes: [
-                    kind === 'method'
-                      ? `The on-device AI wrote a fresh method for “${recipe.title}”.`
-                      : `The on-device AI wrote “${recipe.title}” from your kitchen.`,
-                    ...current.notes,
-                  ],
-                }
-              : current,
-          );
-          setAiProgress(null);
-          setAiOpen(false);
-        })
-        .catch((error: unknown) => {
-          if ((error as Error)?.name === 'AbortError' || aiRun.current !== runId) return;
-          setAiProgress(null);
-          setAiOpen(false);
-          setAiError((error as Error)?.message ?? 'The local model could not finish.');
-        })
-        .finally(() => {
-          if (aiRun.current === runId) aiAbort.current = null;
-        });
-    }, 380);
+    localChef.start({ model, context, base, records });
   };
 
   return (
@@ -369,36 +292,43 @@ export function GenerateScreen({
         </div>
       )}
 
-      {!busy && (aiOpen || aiError) && (
-        <div className={`ai-status ${aiError ? 'is-error' : ''}`} aria-live="polite">
+      {!busy && (localChef.running || localChef.error) && (
+        <div className={`ai-status ${localChef.error ? 'is-error' : ''}`} aria-live="polite">
           <div className="ai-status-head">
             <span className="ai-status-icon"><SparkIcon size={18} /></span>
             <div>
               <strong>
-                {aiError
+                {localChef.error
                   ? 'The local AI could not finish'
-                  : (aiProgress?.message ?? 'Preparing the local AI…')}
+                  : (localChef.progress?.message ?? 'Preparing the local AI…')}
               </strong>
               <p>
-                {aiError
-                  ? `${aiError} Your library recipes are ready below.`
-                  : aiProgress?.stage === 'writing'
+                {localChef.error
+                  ? `${localChef.error} Your library recipes are ready below.`
+                  : localChef.progress?.stage === 'writing'
                     ? `${
                         state.localAi === 'smollm-135m'
                           ? 'Writing a fresh method on this device'
                           : 'Writing a whole recipe on this device'
-                      }${aiChars > 0 ? ` · ${aiChars} characters` : ''}. The menu below is already usable.`
+                      }${
+                        localChef.chars > 0 ? ` · ${localChef.chars} characters` : ''
+                      }. The menu below is already usable.`
                     : 'The menu below is already usable while the model loads.'}
               </p>
             </div>
           </div>
-          {!aiError && aiProgress?.percent !== null && aiProgress?.percent !== undefined && (
-            <div className="ai-progress" aria-label={`Model progress ${aiProgress.percent}%`}>
-              <span style={{ width: `${aiProgress.percent}%` }} />
-            </div>
-          )}
-          {aiError && (
-            <button type="button" className="inline-link" onClick={generate}>
+          {!localChef.error &&
+            localChef.progress?.percent !== null &&
+            localChef.progress?.percent !== undefined && (
+              <div
+                className="ai-progress"
+                aria-label={`Model progress ${localChef.progress.percent}%`}
+              >
+                <span style={{ width: `${localChef.progress.percent}%` }} />
+              </div>
+            )}
+          {localChef.error && (
+            <button type="button" className="inline-link" onClick={localChef.retry}>
               Try the local AI again
             </button>
           )}
@@ -415,10 +345,10 @@ export function GenerateScreen({
             </button>
           }
         >
-          {meta && meta.notes.length > 0 && (
+          {(localChef.note || (meta && meta.notes.length > 0)) && (
             <div className="engine-note">
               <SparkIcon size={17} />
-              <p>{meta.notes[0]}</p>
+              <p>{localChef.note ?? meta?.notes[0]}</p>
             </div>
           )}
           <div className="recipe-list">
