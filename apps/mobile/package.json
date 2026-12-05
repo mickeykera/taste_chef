@@ -23,13 +23,14 @@
     "@capacitor/filesystem": "^7.0.0",
     "@capacitor/ios": "^7.6.10",
     "@capacitor/share": "^7.0.0",
+    "@huggingface/transformers": "^3.8.1",
     "@supabase/supabase-js": "^2.45.4",
     "@tastechef/distilled-ai": "workspace:*",
     "@tastechef/shared": "workspace:*",
+    "firebase": "^11.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "zod": "^3.23.8",
-    "@huggingface/transformers": "^3.8.1"
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.10",

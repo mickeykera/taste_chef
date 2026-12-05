@@ -25,13 +25,15 @@ supabase/
 
 **External services (web/API, plus optional mobile account sync):**
 - **Supabase** — Postgres + pgvector + Auth + RLS
+- **Firebase** — optional Firestore mirror for mobile preference snapshots
 - **Anthropic Claude** — recipe generation (provider-agnostic interface)
 - **OpenAI** — `text-embedding-3-small` embeddings (swappable)
 - **USDA FoodData Central** — real nutrition data (cached in DB)
 
 The Android app needs none of these to generate recipes. It ships the distilled
-engine and all recipe data inside the APK and works in airplane mode; Supabase is
-only used when someone chooses to sign in and sync preferences.
+engine and all recipe data inside the APK and works in airplane mode; Supabase
+and Firebase are only used when someone chooses to sign in and sync preferences.
+Either database can be configured alone, or both together.
 
 ---
 
@@ -178,14 +180,38 @@ devices; the app stays fully usable while signed out or offline.
    **repository variables** (Settings → Secrets and variables → Actions →
    Variables). They are public client values, not secrets. Add
    `VITE_API_URL` there too if you want online diet research in the shipped app.
+4. **Optional Firebase mirror:** create a Firebase project, enable
+   **Authentication → Email/Password** and create a **Firestore** database.
+   Copy the web app config values into `apps/mobile/.env.local` (and the same
+   repository variables in GitHub Actions):
+   ```bash
+   VITE_FIREBASE_API_KEY=...
+   VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+   VITE_FIREBASE_PROJECT_ID=your-project
+   VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+   VITE_FIREBASE_MESSAGING_SENDER_ID=...
+   VITE_FIREBASE_APP_ID=...
+   ```
+   Deploy the included rules:
+   ```bash
+   npx firebase-tools login
+   npx firebase-tools use --add your-project
+   npx firebase-tools deploy --only firestore:rules
+   ```
+   When both providers are configured, Supabase remains the primary account
+   and Firebase mirrors the same snapshot under the matching Firebase user.
+   With only Firebase configured, the app uses Firebase Auth and Firestore.
 
 With those values missing the app still builds and runs, and **You → Cloud
-sync** explains that the build is local-only. Signups use Supabase Auth; if
-email confirmation is enabled in the project, users confirm their email before
-the first sign-in. On sign-in a fresh install restores the cloud snapshot, while
-a phone that already has preferences keeps its own profile and merges in cloud
-pantry items, taste rules, recipes and ratings. Changes then sync automatically
-while signed in, and stay on the device if the network drops.
+sync** explains that the build is local-only. Signups use Supabase Auth when
+Supabase is configured (Firebase alone also works); if email confirmation is
+enabled in the project, users confirm their email before the first sign-in. On
+sign-in a fresh install restores the cloud snapshot, while a phone that already
+has preferences keeps its own profile and merges in cloud pantry items, taste
+rules, recipes and ratings. Changes then sync automatically to every configured
+database while signed in, and stay on the device if the network drops. The
+homescreen badge switches from **Offline chef** to **Online chef** as soon as an
+account is signed in.
 
 **Diets and custom diet research:**
 
@@ -511,7 +537,9 @@ flyctl launch --dockerfile apps/api/Dockerfile
 **Cloudflare Workers:**
 Replace `@hono/node-server` with `hono/cloudflare-workers` and adjust the entrypoint.
 
-### Database (Supabase Cloud)
+### Database (Supabase + Firebase)
+
+**Supabase (primary):**
 
 ```bash
 supabase link --project-ref <your-project-ref>
@@ -519,6 +547,18 @@ supabase db push
 ```
 
 Enable **pgvector** extension in Supabase Dashboard → Database → Extensions.
+
+**Firebase (optional mirror):**
+
+```bash
+npx firebase-tools login
+npx firebase-tools use --add <your-firebase-project-id>
+npx firebase-tools deploy --only firestore:rules
+```
+
+The included `firestore.rules` allow each signed-in Firebase user to read and
+write only `mobile_states/{uid}`. The mobile app writes the same JSON snapshot
+to `public.mobile_states` in Supabase and `mobile_states/{uid}` in Firestore.
 
 ### Android (GitHub Actions)
 

@@ -359,11 +359,22 @@ svg {
   white-space: nowrap;
 }
 
+.offline-badge.is-online {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--accent-soft);
+}
+
 .offline-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: var(--ink);
+}
+
+.offline-badge.is-online .offline-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 /* ── Cards & sections ───────────────────────────────────────────────────── */
@@ -1605,6 +1616,31 @@ svg {
 
 .cloud-status.is-warning {
   color: var(--danger);
+}
+
+.cloud-providers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+.cloud-providers span {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-soft);
+}
+
+.cloud-providers span.is-ready {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--accent-soft);
 }
 
 .switch-row {

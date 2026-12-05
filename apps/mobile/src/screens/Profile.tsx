@@ -36,6 +36,7 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
   const { state, updateProfile, setAppearance, setLocalAi, reset } = useStore();
   const {
     configured,
+    providers,
     email,
     status,
     lastSyncedAt,
@@ -268,11 +269,11 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
         <div className="about-row">
           <span className="about-icon"><BowlIcon size={20} /></span>
           <div>
-            <strong>Distilled chef v1</strong>
+            <strong>Offline + online chef</strong>
             <p>
               A curated recipe corpus, ingredient knowledge base and tiny taste model. The
-              recipe engine runs entirely on device; if you sign in, only your preference
-              snapshot syncs to your account.
+              recipe engine always runs on device; signing in switches the homescreen to
+              Online chef and mirrors only your preference snapshot to Supabase and Firebase.
             </p>
           </div>
         </div>
@@ -305,16 +306,22 @@ export function ProfileScreen({ onOpenAuth }: { onOpenAuth: () => void }) {
             </div>
           </div>
 
+          <p className="cloud-providers">
+            {providers.supabase && <span className="is-ready">Supabase</span>}
+            {providers.firebase && <span className="is-ready">Firebase</span>}
+            {!configured && <span>Local only</span>}
+          </p>
+
           {!configured ? (
             <p className="muted-small">
-              Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> when
-              building to enable accounts. Your JSON backup still works offline.
+              Set <code>VITE_SUPABASE_*</code> and/or <code>VITE_FIREBASE_*</code> when building
+              to enable accounts and cloud sync. Your JSON backup still works offline.
             </p>
           ) : email ? (
             <>
               <p className="muted-small">
-                Your preferences are saved to your TasteChef account and this phone. Changes sync
-                automatically.
+                Your preferences are saved to {providers.label} and this phone. Changes sync
+                automatically to every configured database.
               </p>
               <div className="button-row">
                 <Button

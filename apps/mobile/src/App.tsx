@@ -14,7 +14,8 @@ import { BowlIcon, ProfileIcon } from './icons';
 
 export function App() {
   const { state, setLastScreen } = useStore();
-  const { email, status } = useAccount();
+  const { email, status, providers } = useAccount();
+  const onlineChef = Boolean(email);
   const [screen, setScreen] = useState<Screen>(() => state.lastScreen);
   const [selected, setSelected] = useState<RecipeRecord | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -73,8 +74,15 @@ export function App() {
             <BowlIcon size={18} /> TasteChef
           </span>
           <div className="app-header-actions">
-            <span className="offline-badge">
-              <span className="offline-dot" /> Offline chef
+            <span
+              className={`offline-badge ${onlineChef ? 'is-online' : ''}`}
+              title={
+                onlineChef
+                  ? `Online chef · synced with ${providers.label}`
+                  : 'Offline chef · recipes and preferences stay on this device'
+              }
+            >
+              <span className="offline-dot" /> {onlineChef ? 'Online chef' : 'Offline chef'}
             </span>
             <button
               type="button"
