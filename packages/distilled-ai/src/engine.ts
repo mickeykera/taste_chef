@@ -954,6 +954,7 @@ function candidateToRecipe(candidate: Candidate, context: RecipeContext): Distil
   return {
     title: adaptTitle(candidate.template.title, candidate.ingredients),
     why_it_fits: candidate.why,
+    template_id: candidate.template.id,
     ingredients: candidate.ingredients.map((ingredient) => ({
       name: ingredient.name,
       quantity: ingredient.quantity,

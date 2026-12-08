@@ -13,4 +13,5 @@ export * from './ingredients.js';
 export * from './recipes.js';
 export * from './nutrition.js';
 export * from './tasteModel.js';
+export * from './embeddingText.js';
 export * from './engine.js';

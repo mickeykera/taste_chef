@@ -7,8 +7,7 @@ import type {
 type ActiveRequest = {
   id: number;
   onProgress?: (progress: LocalAiProgress) => void;
-  onToken?: (text: string) => void;
-  resolve: (result: LocalAiResult) => void;
+  resolve: (vectors: number[][]) => void;
   reject: (error: Error) => void;
 };
 
@@ -22,9 +21,17 @@ export function isLocalAiSupported(): boolean {
 }
 
 function abortError(): Error {
-  const error = new Error('Local AI request cancelled.');
+  const error = new Error('On-device AI request cancelled.');
   error.name = 'AbortError';
   return error;
+}
+
+function releaseWorker(): void {
+  if (worker) {
+    worker.terminate();
+    worker = null;
+    workerModel = null;
+  }
 }
 
 function failActive(error: Error): void {
@@ -34,11 +41,7 @@ function failActive(error: Error): void {
 }
 
 export function cancelLocalAi(): void {
-  if (worker) {
-    worker.terminate();
-    worker = null;
-    workerModel = null;
-  }
+  releaseWorker();
   failActive(abortError());
 }
 
@@ -63,10 +66,11 @@ function ensureWorker(model: Exclude<LocalAiModelId, 'off'>): Worker {
       stage?: LocalAiProgress['stage'];
       percent?: number | null;
       message?: string;
-      text?: string;
+      vectors?: number[][];
       model?: Exclude<LocalAiModelId, 'off'>;
       durationMs?: number;
     };
+
     if (!active || data.id !== active.id) return;
 
     if (data.type === 'progress' && data.stage && data.message) {
@@ -78,24 +82,20 @@ function ensureWorker(model: Exclude<LocalAiModelId, 'off'>): Worker {
       return;
     }
 
-    if (data.type === 'token' && data.text) {
-      active.onToken?.(data.text);
-      return;
-    }
-
-    if (data.type === 'done' && typeof data.text === 'string') {
+    if (data.type === 'done' && Array.isArray(data.vectors)) {
       const request = active;
       active = null;
-      request.resolve({
-        text: data.text,
-        model: data.model ?? model,
-        durationMs: data.durationMs ?? 0,
-      });
+      request.resolve(data.vectors);
+      // The model is the largest allocation in the renderer. Ending the worker
+      // after every text returns the WebAssembly memory instead of growing the
+      // heap with each embedding, which crashed 32-bit Android WebViews.
+      releaseWorker();
       return;
     }
 
     if (data.type === 'error') {
-      failActive(new Error(data.message || 'The local model stopped unexpectedly.'));
+      failActive(new Error(data.message || 'The on-device AI stopped unexpectedly.'));
+      releaseWorker();
     }
   });
 
@@ -103,72 +103,125 @@ function ensureWorker(model: Exclude<LocalAiModelId, 'off'>): Worker {
     failActive(
       new Error(
         event.message ||
-          'The on-device model could not start in this browser. The recipe library still works.',
+          'The on-device AI could not start in this browser. The recipe library still works.',
       ),
     );
-    worker?.terminate();
-    worker = null;
-    workerModel = null;
+    releaseWorker();
   });
 
   worker = instance;
   return instance;
 }
 
-export interface RunLocalModelOptions {
-  model: Exclude<LocalAiModelId, 'off'>;
-  prompt: string;
-  maxNewTokens?: number;
-  doSample?: boolean;
-  chat?: boolean;
-  signal?: AbortSignal;
-  onProgress?: (progress: LocalAiProgress) => void;
-  onToken?: (text: string) => void;
-}
+function embedOne(
+  model: Exclude<LocalAiModelId, 'off'>,
+  text: string,
+  signal: AbortSignal | undefined,
+  onProgress: ((progress: LocalAiProgress) => void) | undefined,
+): Promise<number[]> {
+  if (signal?.aborted) return Promise.reject(abortError());
 
-export function runLocalModel(options: RunLocalModelOptions): Promise<LocalAiResult> {
-  if (!isLocalAiSupported()) {
-    return Promise.reject(
-      new Error('This browser cannot run the on-device model. The recipe library still works.'),
-    );
-  }
-
-  if (options.signal?.aborted) return Promise.reject(abortError());
-
-  const instance = ensureWorker(options.model);
+  const instance = ensureWorker(model);
   const id = nextId;
   nextId += 1;
 
-  return new Promise<LocalAiResult>((resolve, reject) => {
-    active = {
-      id,
-      onProgress: options.onProgress,
-      onToken: options.onToken,
-      resolve,
-      reject,
-    };
-
+  return new Promise<number[]>((resolve, reject) => {
     const onAbort = () => cancelLocalAi();
-    options.signal?.addEventListener('abort', onAbort, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     const finish = (callback: () => void) => {
-      options.signal?.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', onAbort);
       callback();
     };
 
-    const originalResolve = resolve;
-    const originalReject = reject;
-    active.resolve = (result) => finish(() => originalResolve(result));
-    active.reject = (error) => finish(() => originalReject(error));
+    active = {
+      id,
+      onProgress,
+      resolve: (vectors) => finish(() => resolve(vectors[0] ?? [])),
+      reject: (error) => finish(() => reject(error)),
+    };
 
     instance.postMessage({
-      type: 'generate',
+      type: 'embed',
       id,
-      model: options.model,
-      prompt: options.prompt,
-      maxNewTokens: options.maxNewTokens,
-      doSample: options.doSample,
-      chat: options.chat,
+      model,
+      texts: [text],
     });
   });
+}
+
+export interface EmbedLocalTextsOptions {
+  model: Exclude<LocalAiModelId, 'off'>;
+  texts: string[];
+  signal?: AbortSignal;
+  onProgress?: (progress: LocalAiProgress) => void;
+}
+
+/**
+ * Embeds the texts one at a time, each in its own short-lived worker.
+ *
+ * A single worker kept the ONNX session and its WebAssembly heap alive between
+ * texts. On a 32-bit Huawei WebView the renderer died during the third
+ * embedding. Starting a fresh worker per text keeps the peak at one model load
+ * and hands the memory back as soon as the vector arrives. It costs a model
+ * reload per text, which is about a second on the devices we target.
+ */
+export async function embedLocalTexts(options: EmbedLocalTextsOptions): Promise<LocalAiResult> {
+  if (!isLocalAiSupported()) {
+    throw new Error('This browser cannot run the on-device AI. The recipe library still works.');
+  }
+
+  if (options.texts.length === 0) {
+    throw new Error('There is nothing to match.');
+  }
+
+  if (options.signal?.aborted) throw abortError();
+
+  const started = Date.now();
+  const vectors: number[][] = [];
+  const total = options.texts.length;
+
+  for (let index = 0; index < total; index += 1) {
+    if (options.signal?.aborted) throw abortError();
+
+    options.onProgress?.({
+      stage: 'loading',
+      percent: Math.round((index / total) * 100),
+      message:
+        index === 0
+          ? 'Loading the on-device AI…'
+          : `Loading the AI for recipe ${index} of ${total - 1}…`,
+    });
+
+    const vector = await embedOne(
+      options.model,
+      options.texts[index]!,
+      options.signal,
+      (progress) => {
+        // The worker reports its own load percentage. When it starts on the
+        // recipe side, keep the user-facing count moving.
+        options.onProgress?.(progress);
+      },
+    );
+
+    if (vector.length === 0) {
+      throw new Error('The on-device AI returned an empty comparison.');
+    }
+    vectors.push(vector);
+
+    options.onProgress?.({
+      stage: 'matching',
+      percent: Math.round(((index + 1) / total) * 100),
+      message:
+        index === 0
+          ? 'Matching your kitchen to the library…'
+          : `Matching recipe ${index} of ${total - 1}…`,
+    });
+  }
+
+  return {
+    vectors,
+    model: options.model,
+    durationMs: Date.now() - started,
+  };
 }

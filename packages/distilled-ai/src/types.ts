@@ -71,8 +71,12 @@ export interface DistilledRecipe {
   mood_tags: string[];
   allergen_validated: boolean;
   engine: 'distilled-chef-v1' | 'local-llm-v1';
+  /** The library template this recipe came from, when known. */
+  template_id?: string;
   /** Set when the local model wrote part of the recipe. */
   ai_kind?: 'method' | 'recipe';
+  /** Set on the recipe the on-device model ranked first for this kitchen. */
+  ai_pick?: boolean;
 }
 
 export interface GenerateOptions {

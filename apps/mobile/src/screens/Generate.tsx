@@ -165,13 +165,12 @@ export function GenerateScreen({
     timer.current = window.setTimeout(() => setBusy(false), 380);
 
     const model = state.localAi;
-    const base = result.recipes[0];
-    if (model === 'off' || !base) {
+    if (model === 'off' || records.length === 0) {
       localChef.reset();
       return;
     }
 
-    localChef.start({ model, context, base, records });
+    localChef.start({ model, context, records });
   };
 
   return (
@@ -305,15 +304,9 @@ export function GenerateScreen({
               <p>
                 {localChef.error
                   ? `${localChef.error} Your library recipes are ready below.`
-                  : localChef.progress?.stage === 'writing'
-                    ? `${
-                        state.localAi === 'smollm-135m'
-                          ? 'Writing a fresh method on this device'
-                          : 'Writing a whole recipe on this device'
-                      }${
-                        localChef.chars > 0 ? ` · ${localChef.chars} characters` : ''
-                      }. The menu below is already usable.`
-                    : 'The menu below is already usable while the model loads.'}
+                  : localChef.progress?.stage === 'matching'
+                    ? 'Matching the library to your pantry, diet and mood on this device. The menu below is already usable.'
+                    : 'The menu below is already usable while the on-device AI loads.'}
               </p>
             </div>
           </div>
@@ -368,11 +361,7 @@ export function GenerateScreen({
                     <span className="recipe-cuisine">
                       {recipe.cuisine} · {recipe.meal_slot}
                     </span>
-                    {recipe.engine === 'local-llm-v1' && (
-                      <span className="ai-badge">
-                        {recipe.ai_kind === 'method' ? 'AI method' : 'On-device AI'}
-                      </span>
-                    )}
+                    {recipe.ai_pick && <span className="ai-badge">AI pick</span>}
                   </div>
                   <h3 className="display recipe-title">{recipe.title}</h3>
                   <p className="recipe-why">{shortWhy(recipe.why_it_fits)}</p>

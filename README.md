@@ -139,13 +139,22 @@ pnpm build:mobile
 
 # Download the bundled on-device model once (see below)
 pnpm --filter @tastechef/mobile model:fetch
+
+# Rebuild the precomputed recipe vectors after changing the recipe library
+pnpm --filter @tastechef/mobile model:vectors
 ```
 
 The bundled model is intentionally not committed to git. `model:fetch` downloads
-the quantised SmolLM2-135M files (about 137 MB) into
-`apps/mobile/public/models/smollm2-135m/`; Vite copies them into the web build,
-and Capacitor packages them in the APK/IPA. Run `model:check` to verify a local
-copy without downloading again. CI caches this directory between builds.
+the quantised all-MiniLM-L6-v2 files (about 53 MB) into
+`apps/mobile/public/models/all-minilm-l6-v2/`; Vite copies them into the web
+build, and Capacitor packages them in the APK/IPA. Run `model:check` to verify a
+local copy without downloading again. CI caches this directory between builds.
+
+The recipe-side vectors (`apps/mobile/public/ai/recipe-vectors.json`, about
+600 KB) **are** committed. They are int8 embeddings of all 1,161 library
+templates, so the phone only has to embed the user's query. Regenerate them with
+`model:vectors` whenever `library.ts` or `recipes.ts` changes; CI checks that
+the table contains 1,161 entries.
 
 The mobile app is a self-contained Vite + React app. It reads and writes
 `localStorage` (versioned key `tastechef.mobile.v1`, with a
@@ -246,28 +255,28 @@ no account and no network. Under **You → On-device AI** you can also turn on a
 small Hugging Face model that runs in a Web Worker using Transformers.js and
 ONNX Runtime Web:
 
-- **SmolLM2 135M · AI method** ships inside the app. It rewrites the method for
-  the top library recipe while the library keeps ownership of ingredients,
-  nutrition, time and diet/allergen guarantees. If the model writes an ingredient
-  that is not in the recipe, breaks a diet or allergen rule, exceeds the time
-  limit, or produces a vague method, the draft is rejected and the normal
-  library recipe is kept.
-- **SmolLM2 360M · AI chef** is an optional ~390 MB download that writes a whole
-  extra recipe. It is more capable but can take several minutes on a phone,
-  because the WebView runs WebAssembly on a single thread. The library menu is
-  shown immediately while it works.
+- **MiniLM · AI recipe match** ships inside the app (~53 MB q4). It embeds the
+  cook's pantry, diet goal, mood and taste rules and compares that one vector
+  with a precomputed int8 vector for every library template. The best-fitting
+  safe recipe moves to the top. The library keeps ownership of ingredients,
+  nutrition, method, time and diet/allergen guarantees; the model only ranks
+  recipes that already passed those checks. It never invents an ingredient.
 
 The run lives in an app-level provider (`LocalChefProvider`), not inside the
 Cook screen. Moving to Pantry, Taste, Saved or You therefore no longer cancels a
-load or a generation, and the progress card is still there on return.
+load or a ranking run, and the progress card is still there on return.
 
-Running a 135M model in WebAssembly needs roughly 1.7–2 GB in the renderer.
-Some older Android WebViews cannot provide that: Huawei's 32-bit WebView (it
-reports `Chrome/99`) aborts a renderer at about 1.65 GB. The app treats this as
-a model failure, not an app failure. `MainActivity` handles
-`onRenderProcessGone`, recreates the WebView and shows a short message; the
-recipe library, saved recipes and account state are kept, and the menu is ready
-immediately. On capable browsers and phones the model runs normally.
+Small generative models were tried first. Even a 135M model needs roughly
+1.7–2 GB in the renderer, and Huawei's 32-bit WebView (it reports `Chrome/99`)
+aborts a renderer at about 1.65 GB. The tiny model also wrote unreliable
+methods. Running the embedder four or five times in one worker (once per
+recipe) had the same problem, so the recipe vectors are built at release time
+and the phone only embeds the query once. Each embedding runs in its own
+short-lived worker, which gives the WebAssembly memory back as soon as the
+vector arrives. The app therefore ships the 53 MB embedder instead: it loads on
+the same phones, and the library supplies the actual cooking method. As a
+safety net, `MainActivity` still handles `onRenderProcessGone`, recreates the
+WebView and keeps the app process, saved recipes and account state.
 
 The model runs entirely on the device: no API key, no server LLM and no recipe
 text leaving the phone. The web and API paths are unchanged.
@@ -508,11 +517,13 @@ or the LLM call fails, so the web app still works without external services.
   after a short debounce; failures keep the local copy and retry on the next
   change or **Sync now**.
 - **Data:** recipe templates, ingredient knowledge and the taste model are
-  bundled at build time. The optional SmolLM2-135M model is also bundled (fetched
-  by `pnpm --filter @tastechef/mobile model:fetch`) and runs in a Web Worker.
+  bundled at build time. The optional all-MiniLM-L6-v2 embedder is also bundled
+  (fetched by `pnpm --filter @tastechef/mobile model:fetch`) and runs in a Web
+  Worker to embed the user's kitchen. A committed int8 table holds the
+  precomputed vectors for all 1,161 library recipes.
 - **Safety:** diet and allergen rules are enforced in code before a recipe is
-  rendered, using the same `@tastechef/shared` validator as the API. Local model
-  output is validated by the same rules before it can replace a library recipe.
+  rendered, using the same `@tastechef/shared` validator as the API. The local
+  model only reorders recipes that already passed those checks.
 - **Design:** TasteChef design system, Host Grotesk bundled locally, safe-area
   aware, reduced-motion support, 16px inputs (no zoom).
 

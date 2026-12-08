@@ -15,6 +15,7 @@
     "ios:ipa": "pnpm build && cap sync ios && bash ../../scripts/build-ios-ipa.sh",
     "model:fetch": "node ../../scripts/fetch-local-model.mjs",
     "model:check": "node ../../scripts/fetch-local-model.mjs --check",
+    "model:vectors": "pnpm --filter @tastechef/distilled-ai build && node scripts/build-recipe-vectors.mjs",
     "test": "vitest run"
   },
   "dependencies": {

@@ -8,17 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { DistilledRecipe, RecipeContext } from '@tastechef/distilled-ai';
-import { newId, useStore, type RecipeRecord } from '../state';
+import type { RecipeContext } from '@tastechef/distilled-ai';
+import { useStore, type RecipeRecord } from '../state';
 import { cancelLocalAi, isLocalAiSupported } from './client';
-import { generateLocalMethod, generateLocalRecipe } from './index';
+import { rankLibraryRecipes } from './index';
 import type { LocalAiModelId, LocalAiProgress } from './types';
 
 interface LocalChefRunOptions {
   model: Exclude<LocalAiModelId, 'off'>;
   context: RecipeContext;
-  base: DistilledRecipe;
-  /** The library shortlist this AI run belongs to. */
+  /** The library shortlist the AI should rank. */
   records: RecipeRecord[];
 }
 
@@ -27,7 +26,6 @@ interface LocalChefValue {
   running: boolean;
   progress: LocalAiProgress | null;
   error: string | null;
-  chars: number;
   open: boolean;
   note: string | null;
   start: (options: LocalChefRunOptions) => void;
@@ -38,6 +36,13 @@ interface LocalChefValue {
 }
 
 const LocalChefContext = createContext<LocalChefValue | null>(null);
+
+function focusLabel(context: RecipeContext): string {
+  if (context.mood?.trim()) return 'mood';
+  if ((context.profile.dietTypes ?? []).some((diet) => diet !== 'omnivore')) return 'diet';
+  if ((context.profile.customDiets ?? []).length > 0) return 'diet';
+  return 'taste';
+}
 
 /**
  * Owns the on-device model run above the screen tree.
@@ -52,7 +57,6 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<LocalAiProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [chars, setChars] = useState(0);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const runIdRef = useRef(0);
@@ -70,11 +74,10 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
       setRunning(true);
       setProgress(null);
       setError(null);
-      setChars(0);
       setOpen(false);
       setNote(null);
 
-      if (!isLocalAiSupported() || !options.base) {
+      if (!isLocalAiSupported() || options.records.length === 0) {
         setRunning(false);
         return;
       }
@@ -82,55 +85,43 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      const common = {
-        signal: controller.signal,
-        onProgress: (next: LocalAiProgress) => {
-          if (runIdRef.current !== runId) return;
-          setProgress(next);
-          setOpen(true);
+      void rankLibraryRecipes(
+        options.records.map((record) => record.recipe),
+        options.context,
+        {
+          model: options.model,
+          signal: controller.signal,
+          onProgress: (next: LocalAiProgress) => {
+            if (runIdRef.current !== runId) return;
+            setProgress(next);
+            setOpen(true);
+          },
         },
-        onToken: (token: string) => {
+      )
+        .then((result) => {
           if (runIdRef.current !== runId) return;
-          setChars((count) => count + token.length);
-        },
-      };
 
-      const work: Promise<{ recipe: DistilledRecipe; kind: 'method' | 'recipe' }> =
-        options.model === 'smollm-135m'
-          ? generateLocalMethod(options.base, options.context, {
-              model: options.model,
-              ...common,
-            }).then(({ recipe }) => ({ recipe, kind: 'method' as const }))
-          : generateLocalRecipe(options.context, {
-              model: options.model,
-              base: options.base,
-              ...common,
-            }).then(({ recipe }) => ({ recipe, kind: 'recipe' as const }));
+          const ordered = result.order
+            .map((index) => options.records[index])
+            .filter((record): record is RecipeRecord => Boolean(record));
 
-      void work
-        .then(({ recipe, kind }) => {
-          if (runIdRef.current !== runId) return;
-          const draft: RecipeRecord = {
-            id: newId(),
-            recipe,
-            generatedAt: new Date().toISOString(),
-          };
-
-          if (kind === 'method') {
-            setGenerated([
-              options.records[0]!,
-              draft,
-              ...options.records.slice(1),
-            ]);
-            setNote(`The on-device AI wrote a fresh method for “${recipe.title}”.`);
-          } else {
-            setGenerated([
-              draft,
-              ...options.records.filter((item) => item.recipe.title !== recipe.title),
-            ]);
-            setNote(`The on-device AI wrote “${recipe.title}” from your kitchen.`);
+          if (ordered.length === 0) {
+            throw new Error('The on-device AI could not rank these recipes.');
           }
 
+          const ranked = ordered.map((record, index) => ({
+            ...record,
+            recipe: {
+              ...record.recipe,
+              ai_pick: index === 0,
+            },
+          }));
+          setGenerated(ranked);
+          setNote(
+            `The on-device AI put “${ranked[0]!.recipe.title}” first for your pantry and ${focusLabel(
+              options.context,
+            )}.`,
+          );
           setProgress(null);
           setRunning(false);
           setOpen(false);
@@ -141,7 +132,8 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
           setRunning(false);
           setOpen(false);
           setError(
-            (caught as Error)?.message ?? 'The local model could not finish. The library menu is ready.',
+            (caught as Error)?.message ??
+              'The on-device AI could not finish. The library menu is ready.',
           );
         })
         .finally(() => {
@@ -169,7 +161,6 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
     setError(null);
     setNote(null);
     setProgress(null);
-    setChars(0);
   }, []);
 
   // Only cancel when the whole app unmounts, not when a screen changes.
@@ -187,7 +178,6 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
       running,
       progress,
       error,
-      chars,
       open,
       note,
       start,
@@ -195,7 +185,7 @@ export function LocalChefProvider({ children }: { children: ReactNode }) {
       dismiss,
       reset,
     }),
-    [running, progress, error, chars, open, note, start, retry, dismiss, reset],
+    [running, progress, error, open, note, start, retry, dismiss, reset],
   );
 
   return <LocalChefContext.Provider value={value}>{children}</LocalChefContext.Provider>;

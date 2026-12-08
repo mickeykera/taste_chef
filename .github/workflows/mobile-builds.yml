@@ -115,8 +115,10 @@ jobs:
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1
           fi
-          test -f apps/mobile/dist/models/smollm2-135m/onnx/model_quantized.onnx
-          test -f apps/mobile/dist/models/smollm2-135m/tokenizer.json
+          test -f apps/mobile/dist/models/all-minilm-l6-v2/onnx/model_q4.onnx
+          test -f apps/mobile/dist/models/all-minilm-l6-v2/tokenizer.json
+          test -f apps/mobile/dist/ai/recipe-vectors.json
+          node -e "const d=require('./apps/mobile/dist/ai/recipe-vectors.json'); if (d.count !== 1161 || Object.keys(d.vectors).length !== 1161) { console.error('Recipe vector table is out of date. Run pnpm --filter @tastechef/mobile model:vectors.'); process.exit(1); }"
 
       - name: Sync Capacitor
         run: pnpm --filter @tastechef/mobile exec cap sync android
@@ -222,8 +224,10 @@ jobs:
             echo "Old mobile palette or fonts found in dist. Rebuild the UI before shipping." >&2
             exit 1
           fi
-          test -f apps/mobile/dist/models/smollm2-135m/onnx/model_quantized.onnx
-          test -f apps/mobile/dist/models/smollm2-135m/tokenizer.json
+          test -f apps/mobile/dist/models/all-minilm-l6-v2/onnx/model_q4.onnx
+          test -f apps/mobile/dist/models/all-minilm-l6-v2/tokenizer.json
+          test -f apps/mobile/dist/ai/recipe-vectors.json
+          node -e "const d=require('./apps/mobile/dist/ai/recipe-vectors.json'); if (d.count !== 1161 || Object.keys(d.vectors).length !== 1161) { console.error('Recipe vector table is out of date. Run pnpm --filter @tastechef/mobile model:vectors.'); process.exit(1); }"
 
       - name: Sync Capacitor and install pods
         run: pnpm --filter @tastechef/mobile exec cap sync ios

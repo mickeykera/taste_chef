@@ -1,138 +1,76 @@
 import type { DistilledRecipe, RecipeContext } from '@tastechef/distilled-ai';
-import { runLocalModel } from './client.js';
-import { parseMethodText, parseRecipeText } from './parse.js';
-import { buildMethodPrompt, buildRecipePrompt } from './prompt.js';
+import { embedLocalTexts } from './client.js';
+import { buildMatchQuery, loadRecipeVectors, orderByScores, scoreQuantized } from './match.js';
 import type { LocalAiModelId, LocalAiProgress } from './types.js';
-import { validateMethodSteps, validateParsedRecipe } from './validate.js';
 
-export interface GenerateLocalRecipeOptions {
+export interface RankLibraryOptions {
   model: Exclude<LocalAiModelId, 'off'>;
-  base?: DistilledRecipe | null;
   signal?: AbortSignal;
   onProgress?: (progress: LocalAiProgress) => void;
-  onToken?: (text: string) => void;
 }
 
-export interface GeneratedLocalRecipe {
-  recipe: DistilledRecipe;
-  raw: string;
+export interface RankedLibrary {
+  /** Indices into the input recipe array, best match first. */
+  order: number[];
+  scores: number[];
   model: Exclude<LocalAiModelId, 'off'>;
   durationMs: number;
-  attempts: number;
-}
-
-export interface GenerateLocalMethodOptions {
-  model: Exclude<LocalAiModelId, 'off'>;
-  signal?: AbortSignal;
-  onProgress?: (progress: LocalAiProgress) => void;
-  onToken?: (text: string) => void;
 }
 
 /**
- * Asks the on-device model for a recipe, parses it, then enforces the same diet
- * and allergen rules as the library. A malformed or unsafe answer is retried
- * once with a stricter reminder; after that the caller keeps the library menu.
+ * Embeds the user's kitchen once, then compares it with the precomputed recipe
+ * vectors. The recipes still come from the library, so diet, allergen, pantry
+ * and time guarantees are untouched; the model only decides which of the safe
+ * options fits the cook's preferences best.
+ *
+ * The recipe vectors are built at release time (`pnpm model:vectors`) because
+ * loading and running the model once per recipe exhausted a 32-bit Android
+ * WebView. Only the user's query is embedded on the phone.
  */
-export async function generateLocalRecipe(
+export async function rankLibraryRecipes(
+  recipes: DistilledRecipe[],
   context: RecipeContext,
-  options: GenerateLocalRecipeOptions,
-): Promise<GeneratedLocalRecipe> {
-  let lastError = 'The local model did not produce a complete recipe.';
-
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const reminder =
-      attempt === 1
-        ? ''
-        : `\n\nYour previous answer was rejected: ${lastError}\nWrite a fresh recipe. Follow the format exactly and use no forbidden ingredients.`;
-    const prompt = `${buildRecipePrompt(context, attempt === 1 ? options.base : null)}${reminder}`;
-
-    const result = await runLocalModel({
+  options: RankLibraryOptions,
+): Promise<RankedLibrary> {
+  if (recipes.length === 0) {
+    return {
+      order: [],
+      scores: [],
       model: options.model,
-      prompt,
-      maxNewTokens: attempt === 1 ? 340 : 300,
-      chat: true,
-      signal: options.signal,
-      onProgress: options.onProgress,
-      onToken: options.onToken,
-    });
-
-    const parsed = parseRecipeText(result.text);
-    if (!parsed) {
-      lastError = 'The answer did not follow the requested recipe format.';
-      continue;
-    }
-
-    const validation = validateParsedRecipe(parsed, context);
-    if (validation.recipe) {
-      return {
-        recipe: validation.recipe,
-        raw: result.text,
-        model: result.model,
-        durationMs: result.durationMs,
-        attempts: attempt,
-      };
-    }
-
-    lastError = validation.error ?? lastError;
+      durationMs: 0,
+    };
   }
 
-  throw new Error(lastError);
-}
+  // The table is a local asset, so it can load while the model warms up.
+  const tablePromise = loadRecipeVectors();
+  const result = await embedLocalTexts({
+    model: options.model,
+    texts: [buildMatchQuery(context)],
+    signal: options.signal,
+    onProgress: options.onProgress,
+  });
 
-/**
- * Uses the built-in 135M model for the task it is good at: writing the method
- * for an existing recipe. The library keeps ownership of ingredients,
- * nutrition and timings, so a bad sentence can only cost the method, never the
- * diet or allergen guarantees.
- */
-export async function generateLocalMethod(
-  recipe: DistilledRecipe,
-  context: RecipeContext,
-  options: GenerateLocalMethodOptions,
-): Promise<GeneratedLocalRecipe> {
-  let lastError = 'The model did not write a complete method.';
-
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const reminder =
-      attempt === 1
-        ? ''
-        : `\n\nYour previous method was rejected: ${lastError}\nWrite a fresh method. Use only the listed ingredients and follow the numbered steps format.`;
-    const prompt = `${buildMethodPrompt(recipe, context)}${reminder}`;
-
-    const result = await runLocalModel({
-      model: options.model,
-      prompt,
-      maxNewTokens: attempt === 1 ? 150 : 130,
-      doSample: false,
-      chat: false,
-      signal: options.signal,
-      onProgress: options.onProgress,
-      onToken: options.onToken,
-    });
-
-    const steps = parseMethodText(result.text);
-    if (!steps) {
-      lastError = 'The answer was not a numbered cooking method.';
-      continue;
-    }
-
-    const validation = validateMethodSteps(steps, recipe, context);
-    if (validation.recipe) {
-      return {
-        recipe: {
-          ...validation.recipe,
-          title: `${recipe.title} · AI draft`,
-          why_it_fits: `An on-device AI draft that uses the chef's ingredients. Taste and adjust as you cook. ${recipe.why_it_fits}`,
-        },
-        raw: result.text,
-        model: result.model,
-        durationMs: result.durationMs,
-        attempts: attempt,
-      };
-    }
-
-    lastError = validation.error ?? lastError;
+  const query = result.vectors[0];
+  if (!query) {
+    throw new Error('The on-device AI could not describe your kitchen.');
   }
 
-  throw new Error(lastError);
+  const table = await tablePromise;
+  if (query.length !== table.dims) {
+    throw new Error('The on-device AI returned the wrong vector size.');
+  }
+
+  const scores = recipes.map((recipe) => {
+    const vector = recipe.template_id ? table.vectors.get(recipe.template_id) : undefined;
+    // A synthesized fallback has no library vector. Keep it in the list but
+    // after every recipe the model could compare.
+    return vector ? scoreQuantized(query, vector, table.scale) : -1;
+  });
+
+  return {
+    order: orderByScores(scores),
+    scores,
+    model: result.model,
+    durationMs: result.durationMs,
+  };
 }

@@ -103,7 +103,11 @@ export interface MobileState {
 }
 
 const SCREENS: MobileScreen[] = ['generate', 'pantry', 'taste', 'saved', 'profile'];
-const LOCAL_AI_MODELS: LocalAiModelId[] = ['off', 'smollm-135m', 'smollm-360m'];
+const LOCAL_AI_MODELS: LocalAiModelId[] = ['off', 'minilm-l6'];
+const LEGACY_LOCAL_AI: Record<string, LocalAiModelId> = {
+  'smollm-135m': 'minilm-l6',
+  'smollm-360m': 'minilm-l6',
+};
 const MEAL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 const STRICTNESS_LEVELS: Strictness[] = [
   'pantry_only',
@@ -141,7 +145,7 @@ export function createDefaultState(): MobileState {
     version: 2,
     onboarded: false,
     appearance: 'light',
-    localAi: 'smollm-135m',
+    localAi: 'minilm-l6',
     lastScreen: 'generate',
     generator: {
       mealSlot: defaultMealSlot(),
@@ -214,9 +218,10 @@ function hydrateState(parsed: StoredState): MobileState {
       ? (generator.strictness as Strictness)
       : base.generator.strictness;
   const parsedProfile = (parsed.profile ?? {}) as Partial<MobileProfile>;
-  const localAi: LocalAiModelId = LOCAL_AI_MODELS.includes(parsed.localAi as LocalAiModelId)
-    ? (parsed.localAi as LocalAiModelId)
-    : base.localAi;
+  const storedLocalAi = parsed.localAi as string | undefined;
+  const localAi: LocalAiModelId = LOCAL_AI_MODELS.includes(storedLocalAi as LocalAiModelId)
+    ? (storedLocalAi as LocalAiModelId)
+    : (storedLocalAi ? LEGACY_LOCAL_AI[storedLocalAi] : undefined) ?? base.localAi;
 
   return {
     ...base,

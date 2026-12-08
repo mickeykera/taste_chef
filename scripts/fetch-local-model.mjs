@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 /**
- * Downloads the small language model that ships inside the TasteChef app.
+ * Downloads the small on-device model that ships inside the TasteChef app.
+ *
+ * The model is a sentence embedder, not a text generator: it turns the user's
+ * pantry, diet and mood into a vector, and the app uses it to put the library
+ * recipes that fit best at the top. At ~52 MB it loads comfortably in the
+ * 32-bit Android WebViews that cannot hold a generative language model.
  *
  * The files live in `apps/mobile/public/models/` (git-ignored) and are copied
  * into the web build, then into the Capacitor Android/iOS projects. Keeping
@@ -21,22 +26,39 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const destination = join(root, 'apps/mobile/public/models/smollm2-135m');
-const repo = 'HuggingFaceTB/SmolLM2-135M-Instruct';
+const destination = join(root, 'apps/mobile/public/models/all-minilm-l6-v2');
+const repo = 'Xenova/all-MiniLM-L6-v2';
 const baseUrl = `https://huggingface.co/${repo}/resolve/main`;
 
 const FILES = [
-  { path: 'config.json', size: 861 },
-  { path: 'generation_config.json', size: 132 },
-  { path: 'tokenizer.json', size: 2104556 },
-  { path: 'tokenizer_config.json', size: 3764 },
-  { path: 'special_tokens_map.json', size: 655 },
-  { path: 'onnx/model_quantized.onnx', size: 137147981 },
+  { path: 'config.json', size: 650 },
+  { path: 'tokenizer.json', size: 711661 },
+  { path: 'tokenizer_config.json', size: 366 },
+  { path: 'special_tokens_map.json', size: 125 },
+  { path: 'onnx/model_q4.onnx', size: 54578772 },
 ];
 
 const args = new Set(process.argv.slice(2));
 const force = args.has('--force');
 const checkOnly = args.has('--check');
+
+// Cached CI directories can still hold models from earlier releases. Removing
+// them keeps the APK/IPA small and stops Vite from copying unused runtimes.
+const OBSOLETE = [
+  join(destination, 'onnx/model.onnx'),
+  join(destination, 'onnx/model_quantized.onnx'),
+  join(destination, 'onnx/model_fp16.onnx'),
+  join(destination, 'onnx/model_int8.onnx'),
+  join(destination, 'onnx/model_uint8.onnx'),
+  join(destination, 'onnx/model_q4f16.onnx'),
+  join(destination, 'onnx/model_bnb4.onnx'),
+  join(root, 'apps/mobile/public/models/smollm2-135m'),
+  join(root, 'apps/mobile/public/models/smollm2-360m'),
+];
+
+async function pruneObsolete() {
+  await Promise.all(OBSOLETE.map((path) => rm(path, { recursive: true, force: true })));
+}
 
 function formatMb(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -83,6 +105,7 @@ async function download(file) {
 }
 
 async function main() {
+  if (!checkOnly) await pruneObsolete();
   let missing = 0;
 
   for (const file of FILES) {
